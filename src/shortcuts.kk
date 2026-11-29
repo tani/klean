@@ -106,13 +106,13 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
             Natural(i,a,b) | a==z && b==k -> Just(Natural(i+j,z,k))
             Global(a,[]) | a==z -> Just(Natural(j,z,k))
             Successors(i,a,b,base,_) | a==z && b==k -> Just(Successors(i+j,z,k,base,name))
-            _ -> Just(Successors(j,z,k,memo(v),name))
+            _ -> Just(Successors(j,z,k,Ready(v),name))
     // Both certified comparisons recurse on the predecessors together.
     [x,y] | op=="ble" || op=="beq" ->
       val l = normalize(x.force-value)
       val r = normalize(y.force-value)
       match cancel-successors(l,r)
-        Just((a,b)) -> Just(Applied(Applied(Global(name,[]),memo(a)),memo(b)))
+        Just((a,b)) -> Just(Applied(Applied(Global(name,[]),Ready(a)),Ready(b)))
         Nothing -> match (as-natural(normalize,l,z,k),as-natural(normalize,r,z,k))
           (Just(i),Just(j)) ->
             val result = if op=="ble" then i<=j else i==j
@@ -175,7 +175,7 @@ fun signed-arithmetic(normalize : value -> <div,exn,search> value, op : string, 
   fun integer-result(i : int)
     val ctor = if i<0 then m else p
     val n = if i<0 then 0 - (i+1) else i
-    Applied(Global(ctor,[]),memo(Natural(n,z,k)))
+    Applied(Global(ctor,[]),Ready(Natural(n,z,k)))
   fun boolean-result(b)
     Global(if b then yes else no,[])
   match args
@@ -269,7 +269,7 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
   fun binder(a : suspension, b : closure, c : suspension, e : closure)
     val n = matching-budget(a.force-value,c.force-value,depth,rest)
     if n<=0 then -1 else
-      val x = memo(Local(depth,a.force-value))
+      val x = Ready(Local(depth,a.force-value))
       matching-budget(open-body(b,x),open-body(e,x),depth+1,n)
   match (l,r)
     (Local(i,_),Local(j,_)) -> matched(i==j)
@@ -427,6 +427,15 @@ fun rebuilt-record(g : globals, record : value, copy : value) : <div,exn,search>
   match (record,copy)
     (Local(_,_),Applied(_,_)) -> probe(8192){fields-match(record,copy)}
     (Projected(_,_,_),Applied(_,_)) -> probe(8192){fields-match(record,copy)}
+    _ -> False
+
+// A variable already in the environment needs neither evaluation nor a
+// dependent type lookup to agree with the same local variable.
+pub fun ready-arguments-agree(^l : suspension, ^r : suspension) : bool
+  match (l,r)
+    (Ready(Local(i,_)),Ready(Local(j,_))) -> i==j
+    (Ready(Global(n,[])),Ready(Global(m,[]))) -> n==m
+    (Ready(Natural(i,z,k)),Ready(Natural(j,w,h))) -> i==j && z==w && k==h
     _ -> False
 
 pub fun arguments-agree(g : globals, x : value, y : value) : <div,exn,search> bool

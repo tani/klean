@@ -7,26 +7,33 @@ pub alias substitution = list<(int,level)>
 
 pub type value
   Natural(number : int, zero : int, successor : int)
-  Successors(count : int, zero : int, successor : int, base : delayed<<div,exn>,value>, addition : int)
+  Successors(count : int, zero : int, successor : int, base : suspension, addition : int)
   Projected(owner : int, field : int, record : value)
   VSort(u : level)
   Local(depth : int, annotation : value)
   Global(name : int, us : list<level>)
-  Applied(f : value, x : delayed<<div,exn>,value>)
-  Lambda(domain : delayed<<div,exn>,value>, body : closure)
-  Product(domain : delayed<<div,exn>,value>, body : closure)
+  Applied(f : value, x : suspension)
+  Lambda(domain : suspension, body : closure)
+  Product(domain : suspension, body : closure)
 
 pub struct closure
   term : expr
-  locals : list<delayed<<div,exn>,value>>
+  locals : list<suspension>
   universes : substitution
 
 // Beta evaluation only needs its lexical environment. A suspension can be
 // forced independently of the handler that chooses conversion steps.
-pub alias suspension = delayed<<div,exn>,value>
+pub type suspension
+  Ready(result : value)
+  Deferred(computation : delayed<<div,exn>,value>)
+
+pub inline fun defer(action : () -> <div,exn> value) : suspension
+  Deferred(delay(action))
 
 pub inline fun force-value(x : suspension) : <div,exn> value
-  x.force
+  match x
+    Ready(v) -> v
+    Deferred(thunk) -> thunk.force
 
 pub fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
@@ -43,13 +50,16 @@ fun local-at(^env : list<suspension>, i : int, original : int) : <div,exn> suspe
 pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> suspension
   match e
     Bound(i) -> local-at(env,i,i)
-    _ -> delay{evaluate(e,env,s)}
+    Const(n,[]) -> Ready(Global(n,[]))
+    NatLit(i,z,k) -> Ready(Natural(i,z,k))
+    Sort(Zero) -> Ready(VSort(Zero))
+    _ -> defer{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn> value
   match e
     NatLit(i,z,k) -> Natural(i,z,k)
     Proj(n,i,r) -> Projected(n,i,evaluate(r,env,s))
-    Bound(i) -> local-at(env,i,i).force
+    Bound(i) -> local-at(env,i,i).force-value
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
     App(f,x,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
@@ -66,11 +76,11 @@ pub fun apply-value(f : value, x : suspension) : <div,exn> value
     _ -> Applied(f,x)
 
 pub fun successor-argument(n : int, z : int, k : int, base : suspension, add : int) : suspension
-  if n==1 then base else memo(Successors(n - 1,z,k,base,add))
+  if n==1 then base else Ready(Successors(n - 1,z,k,base,add))
 
 pub fun spine(v : value, args : list<suspension> = [])
   match v
     Applied(f,x) -> spine(f,Cons(x,args))
     Successors(n,z,k,base,add) -> (Global(k,[]),Cons(successor-argument(n,z,k,base,add),args))
-    Natural(i,z,k) -> if i==0 then (Global(z,[]),args) else (Global(k,[]),Cons(memo(Natural(i - 1,z,k)),args))
+    Natural(i,z,k) -> if i==0 then (Global(z,[]),args) else (Global(k,[]),Cons(Ready(Natural(i - 1,z,k)),args))
     _ -> (v,args)
