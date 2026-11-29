@@ -56,7 +56,7 @@ pub fun beta-spine(term : expr, args : list<suspension>, s : substitution) : <di
       _ -> rest.foldl(evaluate(e,env,s),apply-value)
   saturate(term,args,[])
 
-fun head-of(v : value) : value
+fun head-of(^v : value) : value
   match v
     Applied(f,_) -> head-of(f)
     _ -> v
@@ -223,7 +223,7 @@ pub fun equivalent-levels(l : list<level>, r : list<level>) : <div,exn,search> b
 // when two applications already have the same arguments.
 // Return the unused node budget on success. Opening both binders with the
 // same fresh neutral compares their bodies without quoting either closure.
-fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,search> int
+fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,exn,search> int
   if budget<=0 then return -1
   val rest = budget - 1
   fun matched(ok){ if ok then rest else -1 }
@@ -245,7 +245,7 @@ fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,
     (Product(a,b),Product(c,e)) -> binder(a,b,c,e)
     _ -> -1
 
-pub fun shallow-match(l : value, r : value, depth : int) : <div,exn,search> bool
+pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
   matching-budget(l,r,depth,256)>=0
 
 // Walk the dependent telescope once. After each successful argument comparison
@@ -441,7 +441,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
 
 // Compare a constructor chain with a literal without recovering a function
 // type at each succ. A neutral tail can still reduce in ordinary conversion.
-fun literal-chain(l : value, r : value) : <div,exn,search> bool
+fun literal-chain(^l : value, ^r : value) : <div,exn,search> bool
   fun walk(n : int, z : int, k : int, v : value) : <div,exn,search> bool
     match v
       Applied(Global(c,[]),x) | c==k && n>0 -> walk(n - 1,z,k,x.force-value)
@@ -455,7 +455,7 @@ fun literal-chain(l : value, r : value) : <div,exn,search> bool
 
 // Cancel a common constructor prefix before comparing the remaining
 // arguments. This preserves the Nat judgment by constructor injectivity.
-pub fun cancel-successors(l : value, r : value) : <div,exn,search> maybe<(value,value)>
+pub fun cancel-successors(^l : value, ^r : value) : <div,exn,search> maybe<(value,value)>
   fun rest(n : int, z : int, k : int, b : suspension, add : int)
     if n==0 then b.force-value else Successors(n,z,k,b,add)
   match (l,r)
@@ -468,12 +468,12 @@ pub fun cancel-successors(l : value, r : value) : <div,exn,search> maybe<(value,
       Just((Natural(i - j,z,k),b.force-value))
     _ -> Nothing
 
-pub fun values-agree(l : value, r : value, depth : int) : <div,exn,search> bool
+pub fun values-agree(^l : value, ^r : value, depth : int) : <div,exn,search> bool
   shallow-match(l,r,depth) || literal-chain(l,r)
 
 // A bounded syntactic witness for common closed domains. Other shapes use
 // the usual argument check. Universe arguments are compared structurally.
-fun same-domain(l : expr, r : expr, fuel : int) : div bool
+fun same-domain(^l : expr, ^r : expr, fuel : int) : div bool
   if fuel<=0 then return False
   match (l,r)
     (Const(n,us),Const(m,vs)) ->

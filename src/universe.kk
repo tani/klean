@@ -23,7 +23,7 @@ pub fun instantiate(u : level, subst : list<(int,level)>) : exn level
     Max(a,b) -> Max(instantiate(a,subst),instantiate(b,subst))
     Imax(a,b) -> Imax(instantiate(a,subst),instantiate(b,subst))
 
-pub fun same-level(a : level, b : level) : div bool
+pub fun same-level(^a : level, ^b : level) : div bool
   match (a,b)
     (Zero,Zero) -> True
     (Param(i),Param(j)) -> i == j
