@@ -323,7 +323,7 @@ pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : boo
     Just(e) ->
       check(g,e,evaluate(d.signature,[],s),[],[],0,s)
     Nothing -> ()
-  with implementation { g.put(n,forwarding(g,d)) }
+  with implementation { g.put(n,note-field-selector(forwarding(g,d))) }
   g.put(n,d)
 
 pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search> bool

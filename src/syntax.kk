@@ -39,5 +39,6 @@ pub struct decl
   signature : expr
   definition : maybe<expr>
   role : role
+  projection-arity : int = 0
 
 pub alias globals = table<decl>

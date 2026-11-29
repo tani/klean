@@ -393,6 +393,15 @@ noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth 
         same-at(g,dom,x,y,depth) && (xs.is-empty || arguments-in-spine(ops,g,open-body(body,x),depth,xs,ys,0))
     _ -> True
 
+// The earlier parameters disappear from a saturated projection. Equal
+// record arguments then suffice for equal projected fields.
+fun selector-agrees(d : decl, arity : int, left : list<suspension>,
+                    right : list<suspension>, depth : int) : <div,exn,search> bool
+  if arity<=0 || d.projection-arity!=arity then return False
+  match (left[arity - 1],right[arity - 1])
+    (Just(x),Just(y)) -> shallow-match(x.force-value,y.force-value,depth)
+    _ -> False
+
 // Each left argument instantiates the domain of the following argument.
 noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
                             depth : int, unchecked : int) : <div,exn,search> bool
@@ -402,7 +411,13 @@ noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
   val arity = xs.length
   if arity!=ys.length then return False
   if unchecked>0 && unchecked<=arity then
-    arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,arity - unchecked)
+    val checked = arity - unchecked
+    match f
+      Global(n,us) ->
+        val d = g.fetch(n)
+        selector-agrees(d,arity,xs,ys,depth) ||
+          arguments-in-spine(ops,g,evaluate(d.signature,[],instance-of(d,us)),depth,xs,ys,checked)
+      _ -> arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,checked)
   else
     identical-head(g,f,h,depth) && arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,0)
 
@@ -718,4 +733,18 @@ pub fun forwarding(g : globals, d : decl) : <div,exn> decl
   match (d.params,d.role,d.definition)
     (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_,_)))) -> forward(rank,target)
     (Nil,Definition(rank),Just(Const(target,[]))) -> forward(rank,target)
+    _ -> d
+
+
+// A checked definition can supply an exact projection rule.
+pub fun note-field-selector(d : decl) : div decl
+  fun arity(t : expr, n : int) : div int
+    match t
+      Lam(_,body) -> arity(body,n+1)
+      Proj(_,_,Bound(0)) -> n
+      _ -> 0
+  match (d.role,d.definition)
+    (Definition(_),Just(body)) ->
+      val n = arity(body,0)
+      if n>0 then Decl(d.params,d.signature,d.definition,d.role,n) else d
     _ -> d
