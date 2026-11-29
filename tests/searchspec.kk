@@ -18,6 +18,12 @@ fun competing() : <div,exn,search> bool
     Just((0,2)) -> True
     _ -> False
 
+// Every smaller alternative exhausts its budget before the main
+// computation can reach this result.
+fun spends(n : int, answer : bool) : <div,search> bool
+  checkpoint()
+  if n==0 then answer else spends(n - 1,answer)
+
 // Compare closed, well-typed terms by both interpreters. The last three
 // judgments differ in the iteration count, function and seed respectively.
 fun iterations(p : plan) : <div,exn> ()
@@ -129,6 +135,9 @@ pub fun main()
   val guided = interpret(Guided(By-height))
     conversion{competing()}
   if !guided then throw("cutoff discarded a successful alternative")
+  val finished = interpret(Guided(By-height)){conversion{spends(5000,True)}}
+  val unequal = interpret(Guided(By-height)){conversion{spends(5000,False)}}
+  if !finished || unequal then throw("resumed comparison lost its answer")
   val error = try
     interpret(Guided(By-height)){conversion{throw("kernel error")}}
   match error

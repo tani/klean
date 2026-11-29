@@ -59,10 +59,11 @@ below the annotation. The direct plan skips every candidate.
 
 * `klean FILE.ndjson` uses shallow comparison, certified arithmetic and
   demand-driven universe splitting. Conversion tries height-ordered unfolding
-  with 4,096 checkpoints and three other orders with 512 checkpoints each.
-  After a round of cutoffs, it doubles the budgets. The
-  private `cutoff` effect abandons one attempt. A completed judgment, including
-  inequality, ends the search.
+  with 4,096 checkpoints. At a budget boundary it suspends that computation
+  while trying three other unfolding orders. Their budgets start at 512
+  checkpoints each and double on each round. If every alternative exhausts
+  its budget, the height-ordered computation resumes with a larger budget.
+  A completed judgment, including inequality, ends the search.
 * `klean --theory FILE.ndjson` uses unbounded, left-first conversion.
   It skips optional shortcuts, unfolds arithmetic definitions and considers
   the zero and positive cases of each universe parameter. This mode can

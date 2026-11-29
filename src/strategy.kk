@@ -83,22 +83,35 @@ pub fun probe(budget : int, test : () -> <div,exn,search> bool) : <div,exn,searc
   with implementation { attempt(Left-first,budget,test).default(False) }
   False
 
-// A completed negative judgment is final too. Only a cutoff schedules a retry.
+effect ctl try-other-orders(budget : int) : ()
+
+fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
+  fun alternatives(orders : list<unfolding>, budget : int) : <div,exn> maybe<bool>
+    match orders
+      Nil -> Nothing
+      Cons(order,rest) ->
+        match attempt(order,budget,action)
+          Just(answer) -> Just(answer)
+          Nothing -> alternatives(rest,budget)
+  with ctl try-other-orders(budget)
+    match alternatives([Projection-first,Right-first,Left-first],budget)
+      Just(answer) -> answer
+      Nothing -> resume(())
+  var alternate := 512
+  var left := alternate * 8
+  with handler<search>
+    val current-plan = Guided(By-height)
+    fun checkpoint()
+      left := left - 1
+      if left<=0 then
+        try-other-orders(alternate)
+        left := alternate * 8
+        alternate := alternate * 2
+  action()
+
+// A completed negative judgment is final too. At a budget boundary, test
+// the other orders while keeping the height-ordered computation suspended.
 pub fun conversion(action : () -> <div,exn,search> bool) : <div,exn,search> bool
-  fun go(budget : int) : <div,exn> bool
-    fun orders(modes : list<unfolding>) : <div,exn> bool
-      match modes
-        Nil -> go(budget*2)
-        Cons(order,rest) ->
-          // Give height-ordered unfolding more room before repeating the
-          // conversion. All four orders still receive a growing budget.
-          val allowance = match order
-            By-height -> budget*8
-            _ -> budget
-          match attempt(order,allowance,action)
-            Just(ok) -> ok
-            Nothing -> orders(rest)
-    orders([By-height,Projection-first,Right-first,Left-first])
   match current-plan
     Direct -> action()
-    Guided(_) -> go(512)
+    Guided(_) -> height-ordered(action)
