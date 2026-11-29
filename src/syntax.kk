@@ -42,6 +42,7 @@ pub type role
   Integer-list-set(height : int, constructors : list-constructors)
   Integer-list-query(height : int, query : integer-list-query, constructors : list-constructors, negative : int)
   List-recursion(height : int, maps : bool, nil : int, cons : int)
+  List-zip-all(height : int, nil : int, cons : int, none : int, some-ctor : int)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)

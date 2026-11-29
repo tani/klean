@@ -56,6 +56,7 @@ fun decl-key(d : decl, ref-id : int -> <div|e> string) : <div|e> string
     Integer-list-set(_,_) -> "d"
     Integer-list-query(_,_,_,_) -> "d"
     List-recursion(_,_,_,_) -> "d"
+    List-zip-all(_,_,_,_,_) -> "d"
     Quotient -> "Q"
     Quotient-mk -> "M"
     Quotient-elim(c,i) -> "E" ++ ref-id(c) ++ i.show ++ ";"

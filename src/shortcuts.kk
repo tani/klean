@@ -333,6 +333,34 @@ noinline fun reduce-list-recursion(name : int, us : list<level>, maps : bool, ni
       })
     _ -> Nothing
 
+// Reduce two cons cells, or provide none when the left list is empty.
+// The right-empty equation uses map on the left list, so leave that
+// branch to the checked body with its original recursive tail.
+noinline fun zip-all-lists(name : int, us : list<level>, nil : int, cons : int, none : int, some-ctor : int,
+                          args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  match (us,args)
+    ([u,v,w],[a,b,c,f,xs,ys]) ->
+      fun view(list : suspension) : <div,exn,search> maybe<(maybe<suspension>,suspension)>
+        match spine(normalize(list.force-value))
+          (Global(head,_),[_]) | head==nil -> Just((Nothing,list))
+          (Global(head,_),[_,x,tail]) | head==cons -> Just((Just(x),tail))
+          _ -> Nothing
+      fun option(ty : suspension, level : level, item : maybe<suspension>)
+        match item
+          Nothing -> Ready(Applied(Global(none,[level]),ty))
+          Just(x) -> Ready(Applied(Applied(Global(some-ctor,[level]),ty),x))
+      match view(xs)
+        Nothing -> Nothing
+        Just((x,xt)) -> match view(ys)
+          Nothing -> Nothing
+          Just((Nothing,_)) | x.is-just -> Nothing
+          Just((y,yt)) ->
+            if x.is-nothing && y.is-nothing then Just(Applied(Global(nil,[w]),c)) else
+              val item = defer{apply-value(apply-value(f.force-value,option(a,u,x)),option(b,v,y))}
+              val tail = defer{[a,b,c,f,xt,yt].foldl(Global(name,us),Applied)}
+              Just(Applied(Applied(Applied(Global(cons,[w]),c),item),tail))
+    _ -> Nothing
+
 pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -344,6 +372,7 @@ pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : li
     Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
     Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
     List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
+    List-zip-all(_,nil,cons,none,some-ctor) -> zip-all-lists(name,us,nil,cons,none,some-ctor,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -668,6 +697,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (List-zip-all(_,_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -786,6 +816,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Integer-list-set(rank,_) -> step(rank)
             Integer-list-query(rank,_,_,_) -> step(rank)
             List-recursion(rank,_,_,_) -> step(rank)
+            List-zip-all(rank,_,_,_,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -811,6 +842,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Integer-list-set(rank,_) -> rank
       Integer-list-query(rank,_,_,_) -> rank
       List-recursion(rank,_,_,_) -> rank
+      List-zip-all(rank,_,_,_,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
