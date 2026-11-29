@@ -446,22 +446,26 @@ fun same-substitution(^l : substitution, ^r : substitution) : div bool
 
 // An exact source subterm can agree before either suspension is forced.
 fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int) : <div,exn,search> int
-  fun compare-slots(left : closure, right : closure, slots : int64, left-fuel : int) : <div,exn,search> int
-    if slots==0.int64 then return left-fuel
-    if left-fuel<=0 then return -1
-    val i = slots.ctz
-    match (left.locals[i],right.locals[i])
-      (Just(x),Just(y)) ->
-        val rest = slots.and(slots - 1.int64)
-        val next = if ready-arguments-agree(x,y) then left-fuel - 1 else matching-arguments(x,y,depth,left-fuel)
-        compare-slots(left,right,rest,next)
-      _ -> -1
+  fun compare-slots(^left : list<suspension>, ^right : list<suspension>,
+                    slots : int64, available : int) : <div,exn,search> int
+    if slots==0.int64 then return available
+    if available<=0 then return -1
+    val offset = slots.ctz
+    val following = slots.shr(offset + 1)
+    fun advance(^ls : list<suspension>, ^rs : list<suspension>, i : int) : <div,exn,search> int
+      match (ls,rs)
+        (Cons(x,xs),Cons(y,ys)) ->
+          if i!=0 then advance(xs,ys,i - 1) else
+            val next = if ready-arguments-agree(x,y) then available - 1 else matching-arguments(x,y,depth,available)
+            compare-slots(xs,ys,following,next)
+        _ -> -1
+    advance(left,right,offset)
   if fuel<=0 then return -1
   match (l,r)
     (From-term(a,_),From-term(b,_)) -> match (a.term,b.term)
       (App(_,_,i,slots),App(_,_,j,_)) | i==j ->
         if same-substitution(a.universes,b.universes) then
-          val remaining = compare-slots(a,b,slots,fuel - 1)
+          val remaining = compare-slots(a.locals,b.locals,slots,fuel - 1)
           if remaining>=0 then return remaining
       _ -> ()
     _ -> ()
