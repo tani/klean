@@ -48,6 +48,14 @@ fun checked-argument(e : expr, env : list<suspension>, s : substitution) : <typi
       Nothing -> suspend(e,env,s)
     _ -> suspend(e,env,s)
 
+// Beta reduction never inspects the domain of a lambda being applied.
+pub fun beta-spine(term : expr, args : list<suspension>, s : substitution) : <div,exn,search> value
+  fun saturate(e : expr, rest : list<suspension>, env : list<suspension>) : <div,exn,search> value
+    match (e,rest)
+      (Lam(_,body),Cons(x,xs)) -> saturate(body,xs,Cons(x,env))
+      _ -> rest.foldl(evaluate(e,env,s),apply-value)
+  saturate(term,args,[])
+
 fun head-of(v : value) : value
   match v
     Applied(f,_) -> head-of(f)
@@ -389,7 +397,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
           fun step(rank)
             Just(Delta-step(rank,fn(){
               val (_,args) = spine(v)
-              args.foldl(evaluate(body,[],instance-of(d,us)),apply-value)
+              beta-spine(body,args,instance-of(d,us))
             }))
           match d.role
             Definition(rank) -> step(rank)

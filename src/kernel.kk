@@ -17,7 +17,9 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
     Global(n,us) ->
       val d = g.fetch(n)
       fun applied(f,xs){ xs.foldl(f,fn(y,x){apply-value(y,x)}) }
-      fun delta(){ d.definition.map(fn(body){ applied(evaluate(body,[],instance-of(d,us)),args) }) }
+      fun delta()
+        with implementation { d.definition.map(fn(body){ beta-spine(body,args,instance-of(d,us)) }) }
+        d.definition.map(fn(body){ applied(evaluate(body,[],instance-of(d,us)),args) })
       with first-step { head-step(n,d,args,fn(x){whnf(g,x,depth)}) }
       match d.role
         Quotient-elim(ctor,idx) -> match args[idx]
@@ -32,8 +34,10 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
             Nothing -> Nothing
             Just(major) ->
               fun reduce(rule : rule, fields : list<suspension>)
-                val body = evaluate(rule.rhs,[],instance-of(d,us))
-                Just(applied(body,args.take(preamble) ++ fields ++ args.drop(preamble+indices+1)))
+                val actuals = args.take(preamble) ++ fields ++ args.drop(preamble+indices+1)
+                val sub = instance-of(d,us)
+                with implementation { Just(beta-spine(rule.rhs,actuals,sub)) }
+                Just(applied(evaluate(rule.rhs,[],sub),actuals))
               val parameters = preamble - 1 - rules.length
               val candidate = match rules
                 [rule] | k ->
