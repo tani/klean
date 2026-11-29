@@ -183,6 +183,7 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,se
 fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
   with proven { ready-arguments-agree(x,y) }
   if is-proposition(g,ty,depth) then return True
+  with proven { equal-constructor-fields(premises(),g,ty,x,y,depth) }
   with proven { arguments-agree(g,x.force-value,y.force-value) }
   if convert(g,x.force-value,y.force-value,depth) then True else
     val reduced = whnf(g,ty,depth)
