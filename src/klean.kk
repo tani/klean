@@ -12,7 +12,7 @@ fun verify(path : string, p : plan)
   val applications = interpret(p)
     with implementation { True }
     False
-  val result = fold-file(path,initial(),fn(a,row){ interpret(p){ record(a,row) } },applications)
+  val result = fold-file(path,initial(),fn(a,row){ record(a,row,p) },applications)
   if !result.header then throw("empty export")
   println("checked " ++ result.count.show ++ " declarations")
 
