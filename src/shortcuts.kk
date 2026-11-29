@@ -16,38 +16,27 @@ pub struct judgments
 // An export application ID denotes one immutable syntax node. A fresh handler
 // scopes its inferred type to the globals, universes and local context in use.
 
-struct checked-term
-  ty : value
-  term : suspension
-
 pub effect typing
-  fun lookup-term(id : int) : maybe<checked-term>
-  fun store-term(id : int, entry : checked-term) : ()
+  fun lookup-type(id : int) : maybe<value>
+  fun store-type(id : int, ty : value) : ()
 
 pub fun typing-scope(action : () -> <typing,div,exn,search> a) : <div,exn,search> a
-  var entries : table<checked-term> := Empty
+  var types : table<value> := Empty
   with handler<typing>
-    fun lookup-term(id) entries.probe(id)
-    fun store-term(id,entry) { entries := entries.put(id,entry) }
+    fun lookup-type(id) types.probe(id)
+    fun store-type(id,ty) { types := types.put(id,ty) }
   action()
 
-pub fun shared-type(id : int, term : () -> suspension, rule : () -> <typing,div,exn,search> value) : <typing,div,exn,search> value
+pub fun shared-type(id : int, rule : () -> <typing,div,exn,search> value) : <typing,div,exn,search> value
   with implementation
     if id<0 then return rule()
-    match lookup-term(id)
-      Just(entry) -> entry.ty
+    match lookup-type(id)
+      Just(ty) -> ty
       Nothing ->
         val ty = rule()
-        store-term(id,Checked-term(ty,term()))
+        store-type(id,ty)
         ty
   rule()
-
-fun checked-argument(e : expr, env : list<suspension>, s : substitution) : <typing,div,exn,search> suspension
-  match e
-    App(_,_,id,_) | id>=0 -> match lookup-term(id)
-      Just(entry) -> entry.term
-      Nothing -> suspend(e,env,s)
-    _ -> suspend(e,env,s)
 
 // Store exact support for the common short applications. Deeper syntax
 // remains available to the ordinary evaluator.
@@ -698,7 +687,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
     xs.foldl(ty,fn(t,x){
       val (domain,body) = (ops.product-of)(g,t,depth)
       check(x,domain)
-      open-body(body,checked-argument(x,env,s))
+      open-body(body,suspend(x,env,s))
     })
   val (head,args) = gather(e,[])
   match head
@@ -715,7 +704,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
         match (t,xs)
           (Pi(domain,body),Cons(x,rest)) ->
             if !declared-at(x,domain) then check(x,evaluate(domain,bound,subst))
-            walk(body,Cons(checked-argument(x,env,s),bound),rest)
+            walk(body,Cons(suspend(x,env,s),bound),rest)
           _ -> apply-type(evaluate(t,bound,subst),xs)
       walk(d.signature,[],args)
     _ -> apply-type(infer(head),args)

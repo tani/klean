@@ -282,7 +282,7 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value
     Sort(u) -> VSort(Succ(instantiate(u,s)))
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
     App(f,x,id,_) ->
-      with shared-type(id,fn(){defer{local-eval(e)}})
+      with shared-type(id)
       with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,types,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)
       check-here(g,x,dom,env,types,depth,s)
