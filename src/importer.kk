@@ -82,6 +82,14 @@ fun level-at(a : archive, j : json)
 fun expr-at(a : archive, j : json)
   a.expressions.fetch(j.nat)
 
+fun put-expression(a : archive, id : int, e : expr) : <div,exn> archive
+  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,previous,count) = a
+  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,previous,count)
+
+fun put-name(a : archive, id : int, n : name-ref, symbols : symbols) : <div,exn> archive
+  val Archive(header,names,_,levels,expressions,environment,nat-ctors,previous,count) = a
+  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,previous,count)
+
 fun add-name(a : archive, id : int, tag : string, j : json)
   val parent = name-at(a,j.member("pre"))
   val segment = match tag
@@ -90,7 +98,7 @@ fun add-name(a : archive, id : int, tag : string, j : json)
     _ -> throw("unknown name tag " ++ tag)
   val (symbols,sym) = intern(a.symbols,parent.symbol.show ++ tag ++ segment,id)
   val label = if parent.symbol == 0 then segment else parent.label ++ "." ++ segment
-  a.copy(names=a.names.put(id,Name-ref(sym,label)),symbols=symbols)
+  put-name(a,id,Name-ref(sym,label),symbols)
 
 fun read-level(a : archive, tag : string, j : json)
   match tag
@@ -404,7 +412,7 @@ pub fun record(a : archive, row : json) : <div,exn,search> archive
         "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
         "ie" ->
           val e = read-expr(a,k.nat,tag,j)
-          val next = a.copy(expressions=a.expressions.put(k.nat,e))
+          val next = put-expression(a,k.nat,e)
           with implementation { remember-numeral(next,e) }
           next
         _ -> throw("unknown record tag " ++ index)

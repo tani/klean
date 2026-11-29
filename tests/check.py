@@ -87,11 +87,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     + r',"\u00780":1}}}' + "\n")
     check(path, False, diagnostic="line 1")
 
-    # A dense page and an out-of-order ID can coexist. All references and
-    # duplicate checks still apply across that boundary.
-    rows = [json.loads(meta), *({"ie": i, "sort": 0} for i in [80, *range(65)])]
-    rows.append({"ie": 65, "app": {"fn": 31, "arg": 80}})
-    for duplicate in (None, 31, 80):
+    # Growing the dense page directory preserves earlier pages and sparse IDs.
+    sparse = 2**63 - 1
+    rows = [json.loads(meta), *({"ie": i, "sort": 0} for i in [sparse, *range(129)])]
+    rows.append({"ie": 129, "app": {"fn": 31, "arg": 128}})
+    rows.append({"ie": 130, "app": {"fn": 129, "arg": sparse}})
+    for duplicate in (None, 31, sparse):
         extra = [] if duplicate is None else [{"ie": duplicate, "sort": 0}]
         path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
         check(path, duplicate is None)
