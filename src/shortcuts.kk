@@ -162,11 +162,50 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
       _ -> Nothing
   go(v,0)
 
+// Decode the checked Int constructors as n and -(n+1).
+fun signed-arithmetic(normalize : value -> <div,exn,search> value, op : string, z : int, k : int,
+                      p : int, m : int, yes : int, no : int, args : list<suspension>) : <div,exn,search> maybe<value>
+  fun natural(x : suspension)
+    as-natural(normalize,x.force-value,z,k)
+  fun integer(x : suspension)
+    match normalize(x.force-value)
+      Applied(Global(c,[]),arg) | c==p -> natural(arg)
+      Applied(Global(c,[]),arg) | c==m -> natural(arg).map(fn(n){0 - (n+1)})
+      _ -> Nothing
+  fun integer-result(i : int)
+    val ctor = if i<0 then m else p
+    val n = if i<0 then 0 - (i+1) else i
+    Applied(Global(ctor,[]),memo(Natural(n,z,k)))
+  fun boolean-result(b)
+    Global(if b then yes else no,[])
+  match args
+    [x] | op=="negOfNat" -> natural(x).map(fn(i){integer-result(0 - i)})
+    [x] | op=="neg" -> integer(x).map(fn(i){integer-result(0 - i)})
+    [x] | op=="natAbs" -> integer(x).map(fn(i){Natural(i.abs,z,k)})
+    [x,y] | op=="subNatNat" ->
+      match natural(x)
+        Just(l) -> natural(y).map(fn(r){integer-result(l - r)})
+        Nothing -> Nothing
+    [x,y] -> match integer(x)
+      Nothing -> Nothing
+      Just(l) -> match integer(y)
+        Nothing -> Nothing
+        Just(r) -> match op
+          "add" -> Just(integer-result(l+r))
+          "sub" -> Just(integer-result(l - r))
+          "mul" -> Just(integer-result(l*r))
+          "beq'" -> Just(boolean-result(l==r))
+          "ble'" -> Just(boolean-result(l<=r))
+          "blt'" -> Just(boolean-result(l<r))
+          _ -> Nothing
+    _ -> Nothing
+
 pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
       Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
     Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
+    Signed-arithmetic(op,z,k,p,m,yes,no) -> signed-arithmetic(normalize,op,z,k,p,m,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
     _ -> Nothing
 
