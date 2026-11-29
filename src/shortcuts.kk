@@ -319,11 +319,9 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
   if budget<=0 then return -1
   val rest = budget - 1
   fun matched(ok){ if ok then rest else -1 }
-  fun binder(a : suspension, b : closure, c : suspension, e : closure)
-    val n = matching-budget(a.force-value,c.force-value,depth,rest)
-    if n<=0 then -1 else
-      val x = Ready(Local(depth,a.force-value))
-      matching-budget(open-body(b,x),open-body(e,x),depth+1,n)
+  fun bodies(a : suspension, b : closure, e : closure, fuel : int)
+    val x = Ready(Local(depth,a.force-value))
+    matching-budget(open-body(b,x),open-body(e,x),depth+1,fuel)
   match (l,r)
     (Local(i,_),Local(j,_)) -> matched(i==j)
     (Natural(i,z,k),Natural(j,w,h)) -> matched(z==w && k==h && i==j)
@@ -333,8 +331,11 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
     (Applied(f,x),Applied(h,y)) ->
       val n = matching-budget(f,h,depth,rest)
       if n<=0 then -1 else matching-arguments(x,y,depth,n)
-    (Lambda(a,b),Lambda(c,e)) -> binder(a,b,c,e)
-    (Product(a,b),Product(c,e)) -> binder(a,b,c,e)
+    // The lambda judgment opens both bodies with the same fresh local.
+    (Lambda(a,b),Lambda(_,e)) -> bodies(a,b,e,rest)
+    (Product(a,b),Product(c,e)) ->
+      val n = matching-budget(a.force-value,c.force-value,depth,rest)
+      if n<=0 then -1 else bodies(a,b,e,n)
     _ -> -1
 
 pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
