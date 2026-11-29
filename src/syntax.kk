@@ -1,6 +1,7 @@
 module syntax
 
 import universe
+import std/num/int64
 import table
 
 pub type expr
@@ -9,7 +10,7 @@ pub type expr
   Bound(index : int)
   Sort(u : level)
   Const(name : int, us : list<level>)
-  App(f : expr, x : expr, export-id : int = -1)
+  App(f : expr, x : expr, export-id : int = -1, support : int64 = (-1).int64)
   Lam(domain : expr, body : expr)
   Pi(domain : expr, body : expr)
   Let(annotation : expr, rhs : expr, body : expr)

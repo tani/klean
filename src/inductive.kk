@@ -35,7 +35,7 @@ fun rewrite(e : expr, depth : int, on-var : (int,int) -> exn expr, on-name : (in
     Const(n,us) -> on-name(n,us,depth)
     NatLit(_,_,_) -> e
     Sort(_) -> e
-    App(f,x,_) -> App(at(f,depth),at(x,depth))
+    App(f,x,_,_) -> App(at(f,depth),at(x,depth))
     Pi(a,b) -> Pi(at(a,depth),at(b,depth+1))
     Lam(a,b) -> Lam(at(a,depth),at(b,depth+1))
     Let(a,x,b) -> Let(at(a,depth),at(x,depth),at(b,depth+1))
@@ -68,7 +68,7 @@ fun equal-expr(a : expr, b : expr) : <div,exn,search> bool
     (Sort(u),Sort(v)) -> equivalent(u,v)
     (Bound(i),Bound(j)) -> i==j
     (Const(n,us),Const(m,vs)) -> n==m && us.length==vs.length && us.zip(vs).all(fn((u,v)){ equivalent(u,v) })
-    (App(f,x,_),App(g,y,_)) -> equal-expr(f,g) && equal-expr(x,y)
+    (App(f,x,_,_),App(g,y,_,_)) -> equal-expr(f,g) && equal-expr(x,y)
     (Pi(d,x),Pi(e,y)) -> equal-expr(d,e) && equal-expr(x,y)
     (Lam(d,x),Lam(e,y)) -> equal-expr(d,e) && equal-expr(x,y)
     (Let(d,x,b1),Let(e,y,b2)) -> equal-expr(d,e) && equal-expr(x,y) && equal-expr(b1,b2)
@@ -82,7 +82,7 @@ fun agrees(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,searc
 fun occurs(e : expr, n : int) : bool
   match e
     Const(m,_) -> n == m
-    App(f,x,_) -> occurs(f,n) || occurs(x,n)
+    App(f,x,_,_) -> occurs(f,n) || occurs(x,n)
     Lam(a,b) -> occurs(a,n) || occurs(b,n)
     Pi(a,b) -> occurs(a,n) || occurs(b,n)
     Let(a,x,b) -> occurs(a,n) || occurs(x,n) || occurs(b,n)
@@ -91,7 +91,7 @@ fun occurs(e : expr, n : int) : bool
 
 fun arguments(e : expr, xs : list<expr> = []) : (expr,list<expr>)
   match e
-    App(f,x,_) -> arguments(f,Cons(x,xs))
+    App(f,x,_,_) -> arguments(f,Cons(x,xs))
     _ -> (e,xs)
 
 struct shape

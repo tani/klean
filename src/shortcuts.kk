@@ -5,6 +5,7 @@ import syntax
 import strategy
 import table
 import universe
+import std/num/int64
 
 // Recursive premises of the application rules, supplied by the kernel.
 pub struct judgments
@@ -43,10 +44,33 @@ pub fun shared-type(id : int, term : () -> suspension, rule : () -> <typing,div,
 
 fun checked-argument(e : expr, env : list<suspension>, s : substitution) : <typing,div,exn,search> suspension
   match e
-    App(_,_,id) | id>=0 -> match lookup-term(id)
+    App(_,_,id,_) | id>=0 -> match lookup-term(id)
       Just(entry) -> entry.term
       Nothing -> suspend(e,env,s)
     _ -> suspend(e,env,s)
+
+// Store exact support for the common short applications. Deeper syntax
+// remains available to the ordinary evaluator.
+pub fun export-application(f : expr, x : expr, id : int) : div expr
+  val unknown = (-1).int64
+  fun support(t : expr, fuel : int) : div int64
+    if fuel<=0 then return unknown
+    fun merge(a : int64, b : int64)
+      if a.is-neg || b.is-neg then unknown else a.or(b)
+    fun under(e)
+      val slots = support(e,fuel - 1)
+      if slots.is-neg then unknown else slots.shr(1)
+    match t
+      Bound(i) -> if i>=0 && i<63 then (1.int64).shl(i) else unknown
+      App(_,_,_,slots) -> slots
+      Proj(_,_,r) -> support(r,fuel - 1)
+      Pi(a,b) -> merge(support(a,fuel - 1),under(b))
+      Lam(a,b) -> merge(support(a,fuel - 1),under(b))
+      Let(a,r,b) -> merge(merge(support(a,fuel - 1),support(r,fuel - 1)),under(b))
+      _ -> 0.int64
+  val left = support(f,5)
+  val right = support(x,5)
+  App(f,x,id,if left.is-neg || right.is-neg then unknown else left.or(right))
 
 // Beta reduction never inspects the domain of a lambda being applied.
 pub fun beta-spine(term : expr, args : list<suspension>, s : substitution) : <div,exn,search> value
@@ -79,7 +103,7 @@ fun literal-fold(normalize : value -> <div,exn,search> value, preamble : int, in
       if count==0 then return Just(base.force-value)
       match step.force-value
         Lambda(_,cl) -> match cl.term
-          Lam(_,App(Const(c,[]),Bound(0),_)) | c==k ->
+          Lam(_,App(Const(c,[]),Bound(0),_,_)) | c==k ->
             as-natural(normalize,base.force-value,z,k).map(fn(b){Natural(b+count,z,k)})
           _ -> Nothing
         _ -> Nothing
@@ -258,6 +282,35 @@ pub fun equivalent-levels(l : list<level>, r : list<level>) : <div,exn,search> b
     (Cons(u,us),Cons(v,vs)) -> equivalent(u,v) && equivalent-levels(us,vs)
     _ -> False
 
+fun same-substitution(^l : substitution, ^r : substitution) : div bool
+  match (l,r)
+    ([],[]) -> True
+    (Cons((p,u),ps),Cons((q,v),qs)) -> p==q && same-level(u,v) && same-substitution(ps,qs)
+    _ -> False
+
+// An exact source subterm can agree before either suspension is forced.
+fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int) : <div,exn,search> int
+  fun compare-slots(left : closure, right : closure, slots : int64, left-fuel : int) : <div,exn,search> int
+    if slots==0.int64 then return left-fuel
+    if left-fuel<=0 then return -1
+    val i = slots.ctz
+    match (left.locals[i],right.locals[i])
+      (Just(x),Just(y)) ->
+        val rest = slots.and(slots - 1.int64)
+        val next = if ready-arguments-agree(x,y) then left-fuel - 1 else matching-arguments(x,y,depth,left-fuel)
+        compare-slots(left,right,rest,next)
+      _ -> -1
+  if fuel<=0 then return -1
+  match (l,r)
+    (From-term(a,_),From-term(b,_)) -> match (a.term,b.term)
+      (App(_,_,i,slots),App(_,_,j,_)) | i==j ->
+        if same-substitution(a.universes,b.universes) then
+          val remaining = compare-slots(a,b,slots,fuel - 1)
+          if remaining>=0 then return remaining
+      _ -> ()
+    _ -> ()
+  matching-budget(l.force-value,r.force-value,depth,fuel)
+
 // A shallow structural comparison avoids computing dependent argument types
 // when two applications already have the same arguments.
 // Return the unused node budget on success. Opening both binders with the
@@ -279,7 +332,7 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
     (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> matching-budget(x,y,depth,rest)
     (Applied(f,x),Applied(h,y)) ->
       val n = matching-budget(f,h,depth,rest)
-      if n<=0 then -1 else matching-budget(x.force-value,y.force-value,depth,n)
+      if n<=0 then -1 else matching-arguments(x,y,depth,n)
     (Lambda(a,b),Lambda(c,e)) -> binder(a,b,c,e)
     (Product(a,b),Product(c,e)) -> binder(a,b,c,e)
     _ -> -1
@@ -362,11 +415,11 @@ fun iter-lambda(body : expr, env : list<iter-arg>, s : substitution) : <div,exn,
   // λx. f (... (f x)) for a captured f. The indices are relative to x.
   fun count(e : expr, j : int, n : int) : div int
     match e
-      App(Bound(i),rest,_) | i==j -> count(rest,j,n+1)
+      App(Bound(i),rest,_,_) | i==j -> count(rest,j,n+1)
       Bound(0) -> n
       _ -> 0
   match body
-    App(Bound(j),rest,_) | j>0 ->
+    App(Bound(j),rest,_,_) | j>0 ->
       val n = count(rest,j,1)
       if n>0 then return times(n,env[j - 1].unjust.force)
     _ -> ()
@@ -383,7 +436,7 @@ fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <
   match e
     Bound(i) -> env[i].unjust.force
     Const(n,us) -> iter-global(g,n,us.map(fn(u){instantiate(u,s)}))
-    App(f,x,_) -> repeat-apply(g,1,iter-eval(g,f,env,s),delay{iter-eval(g,x,env,s)})
+    App(f,x,_,_) -> repeat-apply(g,1,iter-eval(g,f,env,s),delay{iter-eval(g,x,env,s)})
     Lam(_,body) -> iter-lambda(body,env,s)
     Let(_,x,b) -> iter-eval(g,b,Cons(delay{iter-eval(g,x,env,s)},env),s)
     _ -> Unknown
@@ -554,7 +607,7 @@ fun same-domain(^l : expr, ^r : expr, fuel : int) : div bool
   match (l,r)
     (Const(n,us),Const(m,vs)) ->
       n==m && same-levels(us,vs)
-    (App(f,x,_),App(h,y,_)) -> same-domain(f,h,fuel - 1) && same-domain(x,y,fuel - 1)
+    (App(f,x,_,_),App(h,y,_,_)) -> same-domain(f,h,fuel - 1) && same-domain(x,y,fuel - 1)
     (NatLit(i,z,k),NatLit(j,a,b)) -> i==j && z==a && k==b
     (Sort(u),Sort(v)) -> same-level(u,v)
     _ -> False
@@ -566,7 +619,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
                           check : (expr,value) -> <typing,div,exn,search> ()) : <typing,div,exn,search> value
   fun gather(t : expr, args : list<expr>) : (expr,list<expr>)
     match t
-      App(f,x,_) -> gather(f,Cons(x,args))
+      App(f,x,_,_) -> gather(f,Cons(x,args))
       _ -> (t,args)
   fun apply-type(ty : value, xs : list<expr>) : <typing,div,exn,search> value
     xs.foldl(ty,fn(t,x){
@@ -601,6 +654,6 @@ pub fun forwarding(g : globals, d : decl) : <div,exn> decl
       _ -> target
     Decl(d.params,d.signature,d.definition,Forward(rank,dest))
   match (d.params,d.role,d.definition)
-    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_)))) -> forward(rank,target)
+    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_,_)))) -> forward(rank,target)
     (Nil,Definition(rank),Just(Const(target,[]))) -> forward(rank,target)
     _ -> d

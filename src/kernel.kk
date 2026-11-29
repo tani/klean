@@ -114,7 +114,7 @@ fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
 fun reads-binder(e : expr, i : int) : bool
   match e
     Bound(j) -> i==j
-    App(f,x,_) -> reads-binder(f,i) || reads-binder(x,i)
+    App(f,x,_,_) -> reads-binder(f,i) || reads-binder(x,i)
     Lam(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
     Pi(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
     Let(a,x,b) -> reads-binder(a,i) || reads-binder(x,i) || reads-binder(b,i+1)
@@ -278,7 +278,7 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value
       Nothing -> throw("unbound variable " ++ i.show)
     Sort(u) -> VSort(Succ(instantiate(u,s)))
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
-    App(f,x,id) ->
+    App(f,x,id,_) ->
       with shared-type(id,fn(){defer{local-eval(e)}})
       with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,types,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)

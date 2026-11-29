@@ -2,6 +2,7 @@ module nbe
 
 import syntax
 import universe
+import std/num/int64
 
 pub alias substitution = list<(int,level)>
 
@@ -26,6 +27,7 @@ pub struct closure
 pub type suspension
   Ready(result : value)
   Deferred(computation : delayed<<div,exn>,value>)
+  From-term(origin : closure, evaluated : delayed<<div,exn>,value>)
 
 pub inline fun defer(action : () -> <div,exn> value) : suspension
   Deferred(delay(action))
@@ -34,6 +36,7 @@ pub inline fun force-value(x : suspension) : <div,exn> value
   match x
     Ready(v) -> v
     Deferred(thunk) -> thunk.force
+    From-term(_,thunk) -> thunk.force
 
 pub fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
@@ -53,6 +56,7 @@ pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> 
     Const(n,[]) -> Ready(Global(n,[]))
     NatLit(i,z,k) -> Ready(Natural(i,z,k))
     Sort(Zero) -> Ready(VSort(Zero))
+    App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-term(Closure(e,env,s),delay{evaluate(e,env,s)})
     _ -> defer{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn> value
@@ -62,7 +66,7 @@ pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn>
     Bound(i) -> local-at(env,i,i).force-value
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
-    App(f,x,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
+    App(f,x,_,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
     Pi(a,b) -> Product(suspend(a,env,s),Closure(b,env,s))
     Lam(a,b) -> Lambda(suspend(a,env,s),Closure(b,env,s))
     Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)

@@ -8,6 +8,7 @@ import symbols
 import pool
 import universe
 import kernel
+import shortcuts
 import inductive
 import arithmetic
 
@@ -143,7 +144,11 @@ fun read-expr(a : archive, id : int, tag : string, j : json)
     "sort" -> Sort(level-at(a,j))
     "const" -> Const(name-at(a,j.member("name")).symbol,j.member("us").items.map(fn(i){level-at(a,i)}))
     "proj" -> Proj(name-at(a,j.member("typeName")).symbol,j.member("idx").nat,child("struct"))
-    "app" -> App(child("fn"),child("arg"),id)
+    "app" ->
+      val f = child("fn")
+      val x = child("arg")
+      with implementation { export-application(f,x,id) }
+      App(f,x,id)
     "forallE" -> { binder(); Pi(child("type"),child("body")) }
     "lam" -> { binder(); Lam(child("type"),child("body")) }
     "letE" ->
