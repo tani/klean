@@ -99,6 +99,17 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
             Global(a,[]) | a==z -> Just(Natural(j,z,k))
             Successors(i,a,b,base,_) | a==z && b==k -> Just(Successors(i+j,z,k,base,name))
             _ -> Just(Successors(j,z,k,memo(v),name))
+    // Both certified comparisons recurse on the predecessors together.
+    [x,y] | op=="ble" || op=="beq" ->
+      val l = normalize(x.force)
+      val r = normalize(y.force)
+      match cancel-successors(l,r)
+        Just((a,b)) -> Just(Applied(Applied(Global(name,[]),memo(a)),memo(b)))
+        Nothing -> match (as-natural(normalize,l,z,k),as-natural(normalize,r,z,k))
+          (Just(i),Just(j)) ->
+            val result = if op=="ble" then i<=j else i==j
+            Just(Global(if result then yes else no,[]))
+          _ -> Nothing
     [x,y] -> match (as-natural(normalize,x.force,z,k),as-natural(normalize,y.force,z,k))
       (Just(i),Just(j)) -> match op
         "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
@@ -112,8 +123,6 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
         "sub" -> Just(Natural(max(0,i - j),z,k))
         "mul" -> Just(Natural(i*j,z,k))
         "pow" -> Just(Natural(natural-power(i,j),z,k))
-        "beq" -> Just(Global(if i==j then yes else no,[]))
-        "ble" -> Just(Global(if i<=j then yes else no,[]))
         _ -> Nothing
       _ -> Nothing
     _ -> Nothing
