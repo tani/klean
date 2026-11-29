@@ -217,25 +217,30 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
         _ -> False
       _ -> False
 
+fun eta-at-head(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  match (l,r)
+    (Lambda(a,b),_) ->
+      val x = Ready(Local(depth,a.force-value))
+      convert(g,open-body(b,x),apply-value(r,x),depth+1)
+    (_,Lambda(a,b)) ->
+      val x = Ready(Local(depth,a.force-value))
+      convert(g,apply-value(l,x),open-body(b,x),depth+1)
+    _ -> False
+
 fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  checkpoint()
-  with known {
-    cancel-successors(l,r).map(fn((x,y)){convert(g,x,y,depth)})
+  with implementation {
+    fun agree(a,b)
+      match cancel-successors(a,b)
+        Just((x,y)) -> Just(convert(g,x,y,depth))
+        Nothing -> if align-head(premises(),g,a,b,depth) then Just(True) else Nothing
+    compare-reductions(l,r,agree,fn(v,p){priority(g,v,p)},
+      fn(v){unfold(g,v,depth)},fn(a,b){eta-at-head(g,a,b,depth)})
   }
-  fun matches() : <div,exn,search> bool
-    with implementation { align-head(premises(),g,l,r,depth) }
-    identical-head(g,l,r,depth)
-  if matches() then return True
+  checkpoint()
+  if identical-head(g,l,r,depth) then return True
   match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
     Just((x,y)) -> convert(g,x,y,depth)
-    Nothing -> match (l,r)
-      (Lambda(a,b),_) ->
-        val x = Ready(Local(depth,a.force-value))
-        convert(g,open-body(b,x),apply-value(r,x),depth+1)
-      (_,Lambda(a,b)) ->
-        val x = Ready(Local(depth,a.force-value))
-        convert(g,apply-value(l,x),open-body(b,x),depth+1)
-      _ -> False
+    Nothing -> eta-at-head(g,l,r,depth)
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   with proven { shallow-match(l,r,depth) }

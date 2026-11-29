@@ -44,7 +44,7 @@ pub inline fun first-step(candidate : () -> <search|e> maybe<a>, rule : () -> <s
   rule()
 
 // Ask for ranks only when the active order uses them.
-fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
+pub fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
   match current-plan
     Direct -> False
     Guided(Left-first) -> False

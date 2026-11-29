@@ -645,6 +645,44 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
 
+type stopped-side
+  Neither-stopped
+  Left-stopped
+  Right-stopped
+
+// A completed failed reduction can be retained while only the other side
+// changes. A cutoff suspends the whole judgment before returning this evidence.
+pub noinline fun compare-reductions(l : value, r : value,
+                         match-heads : (value,value) -> <div,exn,search> maybe<bool>,
+                         rank : (value,bool) -> <div,exn,search> int,
+                         reduce : value -> <div,exn,search> maybe<value>,
+                         at-end : (value,value) -> <div,exn,search> bool) : <div,exn,search> bool
+  fun walk(x : value, y : value, stopped : stopped-side) : <div,exn,search> bool
+    checkpoint()
+    match match-heads(x,y)
+      Just(answer) -> answer
+      Nothing -> match stopped
+        Left-stopped -> match reduce(y)
+          Just(b) -> walk(x,b,Left-stopped)
+          Nothing -> at-end(x,y)
+        Right-stopped -> match reduce(x)
+          Just(a) -> walk(a,y,Right-stopped)
+          Nothing -> at-end(x,y)
+        Neither-stopped ->
+          if prefer-right(fn(p){rank(x,p)},fn(p){rank(y,p)}) then
+            match reduce(y)
+              Just(b) -> walk(x,b,Neither-stopped)
+              Nothing -> match reduce(x)
+                Just(a) -> walk(a,y,Right-stopped)
+                Nothing -> at-end(x,y)
+          else
+            match reduce(x)
+              Just(a) -> walk(a,y,Neither-stopped)
+              Nothing -> match reduce(y)
+                Just(b) -> walk(x,b,Left-stopped)
+                Nothing -> at-end(x,y)
+  walk(l,r,Neither-stopped)
+
 // Compare a constructor chain with a literal without recovering a function
 // type at each succ. A neutral tail can still reduce in ordinary conversion.
 fun literal-chain(^l : value, ^r : value) : <div,exn,search> bool
