@@ -21,11 +21,11 @@
             src = ./src;
 
             nativeBuildInputs = [ pkgs.koka ];
-            buildInputs = [ pkgs.jansson pkgs.openssl ];
+            buildInputs = [ pkgs.yyjson pkgs.openssl ];
 
             buildPhase = ''
               runHook preBuild
-              koka --cclib='jansson;crypto' -O2 -o klean klean.kk
+              koka --cclib='yyjson;crypto' -O2 -o klean klean.kk
               runHook postBuild
             '';
 

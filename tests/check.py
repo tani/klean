@@ -65,6 +65,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check(path, False, diagnostic="negative inductive occurrence")
     path.write_text('{"meta":')
     check(path, False)
+    # Preserve physical line boundaries and the first failing line.
+    meta = b'{"meta":{"format":{"version":"3.1.0"}}}'
+    for invalid in (b'', b'{', b'{} {}', b'{} trailing', b'{"ie":0,"sort":0,"sort":0}',
+                    b'{"unknown":{"k":0,"k":1}}', b'{"bad":"\xff"}',
+                    b'{"ie":9223372036854775808,"sort":0}', b'{"ie":1.5,"sort":0}'):
+        path.write_bytes(meta + b"\r\n" + invalid + b"\n")
+        check(path, False, diagnostic="line 2")
+    path.write_bytes(meta + b'\n{"ie":0,\n"sort":0}\n')
+    check(path, False, diagnostic="line 2")
+    path.write_bytes(meta + b'\n{"ie":0,"sort":999}\n{"bad":"unterminated')
+    check(path, False, diagnostic="line 2")
+    # A long line can grow the read buffer. The last record has no newline.
+    large = json.dumps({"in": 1, "str": {"pre": 0, "str": "x" * 300000}}).encode()
+    path.write_bytes(b"  " + meta + b"\r\n" + large + b'\n{"ie":0,"sort":0}')
+    check(path, True, 0)
+
+    # The duplicate key is escaped and occurs in a wide, ignored metadata object.
+    fields = ",".join(f'"x{i}":0' for i in range(16))
+    path.write_text('{"meta":{"format":{"version":"3.1.0"},"extra":{' + fields
+                    + r',"\u00780":1}}}' + "\n")
+    check(path, False, diagnostic="line 1")
+
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"
     source = (fixtures / "primitives.ndjson").read_text()

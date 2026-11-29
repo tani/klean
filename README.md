@@ -94,8 +94,11 @@ declaration graph matches its Lean 4.36.0 implementation. Other definitions
 reduce through their checked bodies.
 
 The kernel and universe rules are functional Koka. The file reader uses
-Jansson to decode each JSON record, and OpenSSL supplies SHA-256. The
+yyjson to decode one physical line at a time in a reusable buffer. Both modes
+reject duplicate keys, invalid UTF-8 and malformed trailing data. The final
+record may end at EOF. A producer using yyjson can append the NDJSON line
+separator with `YYJSON_WRITE_NEWLINE_AT_END`. OpenSSL supplies SHA-256. The
 regression suite reads fixtures from the nano-lean checkout.
 
 Enter the development shell with `nix develop path:.`. Inside it, build with
-`(cd src && koka --builddir=../.koka --cclib='jansson;crypto' -o ../klean klean.kk)`.
+`(cd src && koka --builddir=../.koka --cclib='yyjson;crypto' -o ../klean klean.kk)`.
