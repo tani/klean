@@ -1,5 +1,7 @@
 module importer
 
+import strategy
+
 import ndjson
 import table
 import symbols
@@ -98,7 +100,7 @@ fun builtin(a : archive, path : list<string>) : <div,exn> int
     if id<0 then throw("missing literal prerequisite " ++ path.join(".")) else id
   })
 
-fun numeral(a : archive, i : int) : <div,exn> expr
+fun numeral(a : archive, i : int) : <div,exn,search> expr
   val n = builtin(a,["Nat"])
   val z = builtin(a,["Nat","zero"])
   val k = builtin(a,["Nat","succ"])
@@ -169,17 +171,19 @@ fun add-declaration(a : archive, tag : string, j : json)
    else Ordinary
   val d = Decl(params,ty,body,reduction)
   val checked = declare(a.environment,n.symbol,d,rhs,tag=="thm")
-  val g = match n.label.split(".")
-    ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
-      // Certification is optional. A well-typed definition can occur before
-      // the standard prerequisites or use another implementation entirely.
-      val candidate = try
-        if builtin(a,["Nat",op])!=n.symbol then d else
-          certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
-      match candidate
-        Ok(fast) -> a.environment.put(n.symbol,fast)
-        Error(_) -> checked
-    _ -> checked
+  fun accelerated-decl()
+    match n.label.split(".")
+      ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
+        // Certification is optional. A well-typed definition can occur before
+        // the standard prerequisites or use another implementation entirely.
+        val candidate = try
+          if builtin(a,["Nat",op])!=n.symbol then d else
+            certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
+        match candidate
+          Ok(fast) -> a.environment.put(n.symbol,fast)
+          Error(_) -> checked
+      _ -> checked
+  val g = implementation(fn(){checked},accelerated-decl)
   a.copy(environment=g,count=a.count+1)
 
 fun flag(j : json)
@@ -241,7 +245,7 @@ fun add-family(a : archive, j : json)
           else throw("unsupported parameterized nested family")
   a.copy(environment=g,count=a.count+cs.length+rs.length+1)
 
-pub fun record(a : archive, row : json) : <div,exn> archive
+pub fun record(a : archive, row : json) : <div,exn,search> archive
   val fs = row.fields
   if !a.header then
     if fs.length!=1 then throw("expected a single metadata record")

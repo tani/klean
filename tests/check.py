@@ -9,8 +9,9 @@ fixtures = Path(__file__).resolve().parents[1] / "reference/nano-lean/tests/fixt
 binary = sys.argv[1] if len(sys.argv) > 1 else "klean"
 
 
-def check(path, accepted, count=None, diagnostic=None):
-    result = subprocess.run([binary, str(path)], capture_output=True, text=True)
+def check(path, accepted, count=None, diagnostic=None, theory=False):
+    args = [binary, "--theory", str(path)] if theory else [binary, str(path)]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=30 if theory else None)
     if result.returncode != (0 if accepted else 1):
         raise AssertionError(f"{path.name}: exit {result.returncode}\n{result.stderr}")
     if count is not None:
@@ -64,6 +65,41 @@ with tempfile.TemporaryDirectory() as tmp:
     check(path, False, diagnostic="negative inductive occurrence")
     path.write_text('{"meta":')
     check(path, False)
+    # Use small operands so the actual recursive Nat.add body can finish.
+    small = Path(tmp) / "small-primitives.ndjson"
+    source = (fixtures / "primitives.ndjson").read_text()
+    huge = 2**128 + 1
+    small.write_text(source.replace(f'"{huge}"', '"3"').replace(f'"{2*huge}"', '"6"'))
+    for theory in (False, True):
+        check(small, True, 35, theory=theory)
+
+    # Converting A600 to P requires more than one 512-step attempt in every
+    # unfolding order. Both agreement and disagreement must survive the retry.
+    chain = Path(tmp) / "aliases.ndjson"
+    records = [{"meta": {"format": {"version": "3.1.0"}}}, {"ie": 0, "sort": 0}]
+    def symbol(i, name):
+        records.append({"in": i, "str": {"pre": 0, "str": name}})
+        records.append({"ie": i, "const": {"name": i, "us": []}})
+    symbol(1, "P")
+    symbol(2, "proof")
+    for i in (1, 2):
+        records.append({"axiom": {"name": i, "levelParams": [], "type": i-1, "isUnsafe": False}})
+    prev = 1
+    for i in range(3, 603):
+        symbol(i, f"A{i-2}")
+        records.append({"def": {"name": i, "levelParams": [], "type": 0, "value": prev,
+                                "safety": "safe", "hints": {"regular": 1}}})
+        prev = i
+    symbol(603, "witness")
+    for value, accepted in ((2, True), (1, False)):
+        witness = {"thm": {"name": 603, "levelParams": [], "type": prev, "value": value}}
+        chain.write_text("".join(json.dumps(r) + "\n" for r in [*records, witness]))
+        for theory in (False, True):
+            check(chain, accepted, 603 if accepted else None, theory=theory)
+
+for name, accepted in (("smoke", True), ("foundations", True), ("nested-minimal", True),
+                       ("reduction", True), ("projection-prop", False), ("forged-nat-add", False)):
+    check(fixtures / (name + ".ndjson"), accepted, theory=True)
 if len(sys.argv) == 3:
     # lean4export 3.1.0, Lean 4.36.0, full Init including constructors and recursors.
     check(Path(sys.argv[2]), True, 59979)

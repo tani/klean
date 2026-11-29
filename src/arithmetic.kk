@@ -1,5 +1,7 @@
 module arithmetic
 
+import strategy
+
 import fingerprint
 import kernel
 import universe
@@ -7,7 +9,7 @@ import table
 
 // The acceleration is justified by induction on Nat. Check the complete
 // defining equations with two free variables before installing an operation.
-pub fun certify(g : globals, n : int, d : decl, op : string, resolve : list<string> -> <div,exn> int) : <div,exn> decl
+pub fun certify(g : globals, n : int, d : decl, op : string, resolve : list<string> -> <div,exn> int) : <div,exn,search> decl
   fun c(id){ Const(id,[]) }
   val nat = resolve(["Nat"])
   val z = resolve(["Nat","zero"])

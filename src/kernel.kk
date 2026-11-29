@@ -1,5 +1,6 @@
 module kernel
 
+import strategy
 import std/core/unsafe
 import universe
 import table
@@ -47,16 +48,16 @@ type value
   VSort(u : level)
   Local(depth : int, annotation : value)
   Global(name : int, us : list<level>)
-  Applied(f : value, x : delayed<<div,exn,effort>,value>)
-  Lambda(domain : delayed<<div,exn,effort>,value>, body : closure)
-  Product(domain : delayed<<div,exn,effort>,value>, body : closure)
+  Applied(f : value, x : delayed<<div,exn,search>,value>)
+  Lambda(domain : delayed<<div,exn,search>,value>, body : closure)
+  Product(domain : delayed<<div,exn,search>,value>, body : closure)
 
 struct closure
   term : expr
-  locals : list<delayed<<div,exn,effort>,value>>
+  locals : list<delayed<<div,exn,search>,value>>
   universes : substitution
 
-alias suspension = delayed<<div,exn,effort>,value>
+alias suspension = delayed<<div,exn,search>,value>
 
 fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
@@ -64,12 +65,12 @@ fun instance-of(d : decl, us : list<level>) : exn substitution
 
 // Passing a variable preserves its original suspension. Wrapping it in a new
 // delayed lookup at every beta step creates a chain of redundant thunks.
-fun suspend(g : globals, e : expr, env : list<suspension>, s : substitution) : <div,exn,effort> suspension
+fun suspend(g : globals, e : expr, env : list<suspension>, s : substitution) : <div,exn,search> suspension
   match e
     Bound(i) -> env[i].unjust
     _ -> delay{evaluate(g,e,env,s)}
 
-fun evaluate(g : globals, e : expr, env : list<suspension>, s : substitution) : <div,exn,effort> value
+fun evaluate(g : globals, e : expr, env : list<suspension>, s : substitution) : <div,exn,search> value
   match e
     NatLit(i,z,k) -> Natural(i,z,k)
     Proj(n,i,r) -> Projected(n,i,evaluate(g,r,env,s))
@@ -83,10 +84,10 @@ fun evaluate(g : globals, e : expr, env : list<suspension>, s : substitution) : 
     Lam(a,b) -> Lambda(suspend(g,a,env,s),Closure(b,env,s))
     Let(_,x,b) -> evaluate(g,b,Cons(suspend(g,x,env,s),env),s)
 
-fun open-body(g : globals, c : closure, arg : suspension) : <div,exn,effort> value
+fun open-body(g : globals, c : closure, arg : suspension) : <div,exn,search> value
   evaluate(g,c.term,Cons(arg,c.locals),c.universes)
 
-fun apply-value(g : globals, f : value, x : suspension) : <div,exn,effort> value
+fun apply-value(g : globals, f : value, x : suspension) : <div,exn,search> value
   match f
     Lambda(_,b) -> open-body(g,b,x)
     _ -> Applied(f,x)
@@ -97,74 +98,21 @@ fun spine(v : value, args : list<suspension> = [])
     Natural(i,z,k) -> if i==0 then (Global(z,[]),args) else (Global(k,[]),Cons(memo(Natural(i - 1,z,k)),args))
     _ -> (v,args)
 
-type unfolding
-  By-height
-  Projection-first
-  Right-first
-  Left-first
-
-effect effort
-  fun step() : unfolding
-
-fun unlimited(action : () -> <effort|e> a) : e a
-  with fun step() By-height
-  action()
-
-// Either side of a conversion can hide a short path to a common term.
-// A local budget lets us try another unfolding order before a large recursive
-// computation finishes. Each successful comparison uses the same kernel rules.
-fun attempt(order : unfolding, budget : int, action : () -> <div,exn,effort> bool) : <div,exn> maybe<bool>
-  var left := budget
-  with try fn(err)
-    match err.info
-      ExnInternal("conversion budget") -> Nothing
-      _ -> throw-exn(err)
-  with fun step()
-    left := left - 1
-    if left<=0 then throw("conversion budget",ExnInternal("conversion budget")) else order
-  Just(action())
-
-fun equate(g : globals, l : value, r : value, depth : int) : <div,exn> bool
-  fun go(budget : int) : <div,exn> bool
-    fun orders(modes : list<unfolding>) : <div,exn> bool
-      match modes
-        Nil -> go(budget*2)
-        Cons(order,rest) -> match attempt(order,budget,fn(){convert(g,l,r,depth)})
-          Just(ok) -> ok
-          Nothing -> orders(rest)
-    orders([By-height,Projection-first,Right-first,Left-first])
-  go(512)
-
-fun unfold(g : globals, v : value, depth : int) : <div,exn,effort> maybe<value>
-  val _ = step()
+fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
+  checkpoint()
   val (h,args) = spine(v)
   match h
     Global(n,us) ->
       val d = g.fetch(n)
       fun applied(f,xs){ xs.foldl(f,fn(y,x){apply-value(g,y,x)}) }
+      fun delta(){ d.definition.map(fn(body){ applied(evaluate(g,body,[],instance-of(d,us)),args) }) }
       match d.role
         Arithmetic(op,z,k,yes,no) ->
-          fun fallback(){ d.definition.map(fn(body){ applied(evaluate(g,body,[],instance-of(d,us)),args) }) }
-          match args
-            [x,y] -> match (as-natural(g,x.force,z,k,depth),as-natural(g,y.force,z,k,depth))
-              (Just(i),Just(j)) -> match op
-                "add" -> Just(Natural(i+j,z,k))
-                "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
-                "shiftRight" -> Just(Natural(shift-right(i,j),z,k))
-                "gcd" -> Just(Natural(gcd-of(i,j),z,k))
-                "land" -> Just(Natural(bits(op,i,j),z,k))
-                "lor" -> Just(Natural(bits(op,i,j),z,k))
-                "xor" -> Just(Natural(bits(op,i,j),z,k))
-                "div" -> Just(Natural(if j==0 then 0 else i / j,z,k))
-                "mod" -> Just(Natural(if j==0 then i else i % j,z,k))
-                "sub" -> Just(Natural(max(0,i - j),z,k))
-                "mul" -> Just(Natural(i*j,z,k))
-                "pow" -> Just(Natural(pow(i,j),z,k))
-                "beq" -> Just(Global(if i==j then yes else no,[]))
-                "ble" -> Just(Global(if i<=j then yes else no,[]))
-                _ -> fallback()
-              _ -> fallback()
-            _ -> fallback()
+          fun fast()
+            match native-arithmetic(g,op,z,k,yes,no,args,depth)
+              Nothing -> delta()
+              result -> result
+          implementation(delta,fast)
         Quotient-elim(ctor,idx) -> match args[idx]
           Nothing -> Nothing
           Just(major) ->
@@ -211,13 +159,36 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,effort> maybe<value>
                               reduce(rule,project-fields(0))
                             _ -> Nothing
                       _ -> Nothing
-        _ -> d.definition.map(fn(body){ applied(evaluate(g,body,[],instance-of(d,us)),args) })
+        _ -> delta()
     Projected(n,i,r) ->
       val (head,fields) = spine(whnf(g,r,depth))
       match (g.fetch(n).role,head)
         (Family(p,[ctor],0),Global(c,_)) | c==ctor ->
           fields[p+i].map(fn(x){ args.foldl(x.force,fn(f,y){apply-value(g,f,y)}) })
         _ -> Nothing
+    _ -> Nothing
+
+fun native-arithmetic(g : globals, op : string, z : int, k : int, yes : int, no : int,
+                      args : list<suspension>, depth : int) : <div,exn,search> maybe<value>
+  match args
+    [x,y] -> match (as-natural(g,x.force,z,k,depth),as-natural(g,y.force,z,k,depth))
+      (Just(i),Just(j)) -> match op
+        "add" -> Just(Natural(i+j,z,k))
+        "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
+        "shiftRight" -> Just(Natural(shift-right(i,j),z,k))
+        "gcd" -> Just(Natural(gcd-of(i,j),z,k))
+        "land" -> Just(Natural(bits(op,i,j),z,k))
+        "lor" -> Just(Natural(bits(op,i,j),z,k))
+        "xor" -> Just(Natural(bits(op,i,j),z,k))
+        "div" -> Just(Natural(if j==0 then 0 else i / j,z,k))
+        "mod" -> Just(Natural(if j==0 then i else i % j,z,k))
+        "sub" -> Just(Natural(max(0,i - j),z,k))
+        "mul" -> Just(Natural(i*j,z,k))
+        "pow" -> Just(Natural(pow(i,j),z,k))
+        "beq" -> Just(Global(if i==j then yes else no,[]))
+        "ble" -> Just(Global(if i<=j then yes else no,[]))
+        _ -> Nothing
+      _ -> Nothing
     _ -> Nothing
 
 fun bits(op : string, x : int, y : int) : div int
@@ -236,8 +207,8 @@ fun gcd-of(x : int, y : int) : div int
 fun shift-right(x : int, n : int) : div int
   if x==0 || n==0 then x else shift-right(x / 2,n - 1)
 
-fun as-natural(g : globals, v : value,z : int,k : int,depth : int) : <div,exn,effort> maybe<int>
-  fun go(x : value, acc : int) : <div,exn,effort> maybe<int>
+fun as-natural(g : globals, v : value,z : int,k : int,depth : int) : <div,exn,search> maybe<int>
+  fun go(x : value, acc : int) : <div,exn,search> maybe<int>
     val w = whnf(g,x,depth)
     match w
       Natural(i,c,d) | c==z && d==k -> Just(i+acc)
@@ -246,24 +217,24 @@ fun as-natural(g : globals, v : value,z : int,k : int,depth : int) : <div,exn,ef
       _ -> Nothing
   go(v,0)
 
-fun whnf(g : globals, v : value, depth : int) : <div,exn,effort> value
+fun whnf(g : globals, v : value, depth : int) : <div,exn,search> value
   match unfold(g,v,depth)
     Nothing -> v
     Just(w) -> whnf(g,w,depth)
 
-fun sort-of(g : globals, v : value, depth : int) : <div,exn,effort> level
+fun sort-of(g : globals, v : value, depth : int) : <div,exn,search> level
   match whnf(g,v,depth)
     VSort(u) -> u
     _ -> throw("expected a sort")
 
-fun product-of(g : globals, v : value, depth : int) : <div,exn,effort> (value,closure)
+fun product-of(g : globals, v : value, depth : int) : <div,exn,search> (value,closure)
   match whnf(g,v,depth)
     Product(a,b) -> (a.force,b)
     _ -> throw("expected a dependent function type")
 
 // Neutrals retain enough information to recover the domain of each argument.
 // This lets conversion compare proofs at their known proposition.
-fun neutral-type(g : globals, v : value, depth : int) : <div,exn,effort> value
+fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
   match v
     Natural(_,z,_) -> neutral-type(g,Global(z,[]),depth)
     Projected(n,i,r) -> projection-type(g,n,i,r,neutral-type(g,r,depth),depth,False)
@@ -286,7 +257,7 @@ fun reads-binder(e : expr, i : int) : bool
     Proj(_,_,r) -> reads-binder(r,i)
     _ -> False
 
-fun projection-type(g : globals, n : int, field : int, r : value, ty : value, depth : int, checking : bool) : <div,exn,effort> value
+fun projection-type(g : globals, n : int, field : int, r : value, ty : value, depth : int, checking : bool) : <div,exn,search> value
   val (h,args) = spine(whnf(g,ty,depth))
   match (h,g.fetch(n).role)
     (Global(owner,us),Family(p,[ctor],0)) | owner == n && args.length == p ->
@@ -295,7 +266,7 @@ fun projection-type(g : globals, n : int, field : int, r : value, ty : value, de
         val (_,b) = product-of(g,f,depth)
         open-body(g,b,x)
       })
-      fun walk(v : value, i : int) : <div,exn,effort> value
+      fun walk(v : value, i : int) : <div,exn,search> value
         val (a,b) = product-of(g,v,depth)
         if i == field then
           if from-prop && !is-proposition(g,a,depth) then throw("projection out of Prop") else a
@@ -305,7 +276,7 @@ fun projection-type(g : globals, n : int, field : int, r : value, ty : value, de
       walk(start,0)
     _ -> throw("invalid structure projection")
 
-fun is-proposition(g : globals, a : value, depth : int) : <div,exn,effort> bool
+fun is-proposition(g : globals, a : value, depth : int) : <div,exn,search> bool
   match a
     VSort(_) -> False
     Product(dom,b) -> is-proposition(g,open-body(g,b,memo(Local(depth,dom.force))),depth+1)
@@ -319,7 +290,7 @@ fun peel(i : int,z : int,k : int)
 
 // A shallow structural comparison avoids computing dependent argument types
 // when two applications already have the same arguments.
-fun same-value(l : value, r : value, fuel : int) : <div,exn,effort> bool
+fun same-value(l : value, r : value, fuel : int) : <div,exn,search> bool
   if unsafe-ptr-eq(l,r) then return True
   if fuel<=0 then return False
   match (l,r)
@@ -331,8 +302,8 @@ fun same-value(l : value, r : value, fuel : int) : <div,exn,effort> bool
     (Applied(f,x),Applied(h,y)) -> same-value(f,h,fuel - 1) && (unsafe-ptr-eq(x,y) || same-value(x.force,y.force,fuel - 1))
     _ -> False
 
-fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,effort> bool
-  if unsafe-ptr-eq(l,r) then return True
+fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  if shared(l,r) then return True
   match (l,r)
     (Natural(i,z,k),Natural(j,w,h)) -> z==w && k==h && i==j
     (Natural(i,z,k),_) -> identical-head(g,peel(i,z,k),r,depth)
@@ -354,8 +325,8 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,ef
       convert(g,open-body(g,b,x),open-body(g,d,x),depth+1)
     _ -> False
 
-fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,effort> bool
-  if unsafe-ptr-eq(x,y) || is-proposition(g,ty,depth) then True
+fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
+  if shared(x,y) || is-proposition(g,ty,depth) then True
   elif convert(g,x.force,y.force,depth) then True
   else
     val reduced = whnf(g,ty,depth)
@@ -388,44 +359,35 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
         _ -> False
       _ -> False
 
-fun priority(g : globals, v : value, order : unfolding) : <div,exn,effort> int
+fun priority(g : globals, v : value, projections : bool) : <div,exn,search> int
   val (h,_) = spine(v)
   match h
     Global(n,_) -> match g.fetch(n).role
       Definition(rank) -> rank
       _ -> 0
-    Projected(_,_,_) -> match order
-      Projection-first -> 4294967297
-      _ -> 0
+    Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
 
-fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,effort> bool
-  val order = step()
-  if same-value(l,r,8) || identical-head(g,l,r,depth) then True else
-    val right-first = match order
-      Right-first -> True
-      Left-first -> False
-      _ -> priority(g,r,order)>priority(g,l,order)
-    if right-first then
-      match unfold(g,r,depth)
-        Just(w) -> return convert(g,l,w,depth)
-        Nothing -> ()
-    match unfold(g,l,depth)
-      Just(v) -> convert(g,v,r,depth)
-      Nothing -> match unfold(g,r,depth)
-        Just(v) -> convert(g,l,v,depth)
-        Nothing -> match (l,r)
-          (Lambda(a,b),_) ->
-            val x = memo(Local(depth,a.force))
-            convert(g,open-body(g,b,x),apply-value(g,r,x),depth+1)
-          (_,Lambda(a,b)) ->
-            val x = memo(Local(depth,a.force))
-            convert(g,apply-value(g,l,x),open-body(g,b,x),depth+1)
-          _ -> False
+fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  checkpoint()
+  if shallow(fn(fuel){same-value(l,r,fuel)}) || identical-head(g,l,r,depth) then return True
+  match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
+    Just((x,y)) -> convert(g,x,y,depth)
+    Nothing -> match (l,r)
+      (Lambda(a,b),_) ->
+        val x = memo(Local(depth,a.force))
+        convert(g,open-body(g,b,x),apply-value(g,r,x),depth+1)
+      (_,Lambda(a,b)) ->
+        val x = memo(Local(depth,a.force))
+        convert(g,apply-value(g,l,x),open-body(g,b,x),depth+1)
+      _ -> False
+
+fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  conversion{convert(g,l,r,depth)}
 
 // Checking a lambda against a known product avoids quoting its inferred
 // codomain, and makes the scope of its fresh neutral explicit.
-fun check(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,effort> ()
+fun check(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,search> ()
   match e
     Lam(a,b) ->
       val (dom,cod) = product-of(g,expected,depth)
@@ -442,7 +404,7 @@ fun check(g : globals, e : expr, expected : value, env : list<suspension>, types
       val actual = infer(g,e,env,types,depth,s)
       if !equate(g,expected,actual,depth) then throw("type mismatch, expected " ++ describe(g,expected,6,depth) ++ ", inferred " ++ describe(g,actual,6,depth))
 
-fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,effort> value
+fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,search> value
   fun local-eval(t){ evaluate(g,t,env,s) }
   fun local-infer(t){ infer(g,t,env,types,depth,s) }
   match e
@@ -473,7 +435,7 @@ fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, de
       check(g,x,dom,env,types,depth,s)
       infer(g,b,Cons(suspend(g,x,env,s),env),Cons(dom,types),depth+1,s)
 
-fun quote(g : globals, v : value, depth : int) : <div,exn,effort> expr
+fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
   match v
     Natural(i,z,k) -> NatLit(i,z,k)
     Projected(n,i,r) -> Proj(n,i,quote(g,r,depth))
@@ -484,8 +446,7 @@ fun quote(g : globals, v : value, depth : int) : <div,exn,effort> expr
     Lambda(a,b) -> Lam(quote(g,a.force,depth),quote(g,open-body(g,b,memo(Local(depth,a.force))),depth+1))
     Product(a,b) -> Pi(quote(g,a.force,depth),quote(g,open-body(g,b,memo(Local(depth,a.force))),depth+1))
 
-pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn> globals
-  with unlimited
+pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn,search> globals
   val s = d.params.map(fn(i){ (i,Param(i)) })
   val universe = sort-of(g,infer(g,d.signature,[],[],0,s),0)
   if theorem && !equivalent(universe,Zero) then throw("theorem type must be a proposition")
@@ -495,7 +456,7 @@ pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : boo
     Nothing -> ()
   g.put(n,d)
 
-pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn> bool
+pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search> bool
   val d = g.fetch(n)
   match (d.role,d.signature,g.fetch(z).signature,g.fetch(k).signature)
     (Family(0,[c,s],0),Sort(u),Const(t,[]),Pi(Const(t1,[]),Const(t2,[]))) ->
@@ -503,10 +464,9 @@ pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn> bool
     _ -> False
 
 // Universe of each binder domain in its own dependent context.
-pub fun binder-sorts(g : globals, d : decl) : <div,exn> list<level>
-  with unlimited
+pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
   val s = d.params.map(fn(n){ (n,Param(n)) })
-  fun go(e : expr, env : list<suspension>, types : list<value>, depth : int) : <div,exn,effort> list<level>
+  fun go(e : expr, env : list<suspension>, types : list<value>, depth : int) : <div,exn,search> list<level>
     match e
       Pi(a,b) ->
         val u = sort-of(g,infer(g,a,env,types,depth,s),depth)
@@ -515,13 +475,12 @@ pub fun binder-sorts(g : globals, d : decl) : <div,exn> list<level>
       _ -> []
   go(d.signature,[],[],0)
 
-pub fun checked-equivalent(g : globals, params : list<int>, l : expr, r : expr) : <div,exn> bool
-  with unlimited
+pub fun checked-equivalent(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
   val s = params.map(fn(n){ (n,Param(n)) })
   equate(g,infer(g,l,[],[],0,s),infer(g,r,[],[],0,s),0) &&
     equate(g,evaluate(g,l,[],s),evaluate(g,r,[],s),0)
 
-fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,effort> string
+fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> string
   if fuel<=0 then "…" else match v
     VSort(_) -> "Sort"
     Local(i,_) -> "#" ++ i.show
@@ -532,15 +491,13 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,effort> s
     Lambda(_,_) -> "lambda"
     Projected(n,i,r) -> describe(g,r,fuel - 1,depth) ++ "." ++ n.show ++ "[" ++ i.show ++ "]"
 
-pub fun inferred-expression(g : globals, e : expr, params : list<int>) : <div,exn> expr
-  with unlimited
+pub fun inferred-expression(g : globals, e : expr, params : list<int>) : <div,exn,search> expr
   val s = params.map(fn(n){ (n,Param(n)) })
   quote(g,infer(g,e,[],[],0,s),0)
 
-pub fun telescope-level(g : globals, d : decl) : <div,exn> level
-  with unlimited
+pub fun telescope-level(g : globals, d : decl) : <div,exn,search> level
   val s = d.params.map(fn(i){(i,Param(i))})
-  fun go(v : value, depth : int) : <div,exn,effort> level
+  fun go(v : value, depth : int) : <div,exn,search> level
     match whnf(g,v,depth)
       Product(a,b) -> go(open-body(g,b,memo(Local(depth,a.force))),depth+1)
       VSort(u) -> u

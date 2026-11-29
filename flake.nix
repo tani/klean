@@ -45,6 +45,12 @@
 
       checks = forEachSystem (system:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
+          strategy = pkgs.runCommand "klean-search-regression" { nativeBuildInputs = [ pkgs.koka ]; } ''
+            cp ${./tests/searchspec.kk} searchspec.kk
+            koka -i${./src} -o searchspec searchspec.kk
+            timeout 15 ./searchspec
+            touch "$out"
+          '';
           kernel = pkgs.runCommand "klean-regression" {} ''
             ${pkgs.python3}/bin/python ${self}/tests/check.py ${self.packages.${system}.klean}/bin/klean
             touch "$out"

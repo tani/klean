@@ -31,6 +31,26 @@ python3 tests/check.py ./result/bin/klean Init.ndjson
 
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. Conversion compares semantic values and unfolds definitions on demand.
+Both execution modes use the same typing and conversion rules, including
+proof irrelevance, function and structure eta, and recursor reduction.
+
+`src/strategy.kk` defines the Koka `search` effect and its handlers.
+In the kernel, `shortcut{test}` offers a sufficient test for equality,
+`implementation(by-rule,fast)` offers two delayed computations of the same
+result, and `unfold-pair` offers one reduction on either side. The handler
+selects the work to run. `checkpoint()` marks a conversion or unfolding step.
+
+* `klean FILE.ndjson` uses shallow comparison, certified arithmetic and
+  demand-driven universe splitting. Conversion starts with a budget of 512
+  checkpoints, tries four unfolding orders, then doubles the budget. The
+  private `cutoff` effect abandons one attempt. A completed judgment, including
+  inequality, ends the search.
+* `klean --theory FILE.ndjson` uses unbounded, left-first conversion.
+  It skips optional shortcuts, unfolds arithmetic definitions and considers
+  the zero and positive cases of each universe parameter. This mode can
+  diverge or exhaust resources on large inputs. It is useful for examining
+  the rules on small examples.
+
 The inductive checker derives recursor types and computation rules from the
 constructors. It supports indexed families and closed, unindexed nested
 families such as `Lean.Syntax`. It reports an error for mutual inductives

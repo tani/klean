@@ -1,5 +1,7 @@
 module universe
 
+import strategy
+
 import std/core/unsafe
 
 pub type level
@@ -71,10 +73,24 @@ fun combine(a : either<int,atoms>, b : either<int,atoms>)
     (Left(n),_) -> Left(n)
     (_,Left(n)) -> Left(n)
 
-pub fun equivalent(a : level, b : level) : <exn,div> bool
+pub fun equivalent(a : level, b : level) : <exn,div,search> bool
   fun go(cases : list<(int,bool)>) : <div,exn> bool
     match (polynomial(a,cases,0),polynomial(b,cases,0))
       (Right(xs),Right(ys)) -> covers(xs,ys) && covers(ys,xs)
       (Left(n),_) -> go(Cons((n,True),cases)) && go(Cons((n,False),cases))
       (_,Left(n)) -> go(Cons((n,True),cases)) && go(Cons((n,False),cases))
-  unsafe-ptr-eq(a,b) || same(a,b) || go([])
+  // Each parameter is either zero or a fresh variable plus one. After fixing
+  // those cases, equality of the two maxima is exactly mutual coverage.
+  fun parameters(u : level, acc : list<int>) : div list<int>
+    match u
+      Zero -> acc
+      Param(n) -> if acc.any(fn(m){m==n}) then acc else Cons(n,acc)
+      Succ(v) -> parameters(v,acc)
+      Max(x,y) -> parameters(y,parameters(x,acc))
+      Imax(x,y) -> parameters(y,parameters(x,acc))
+  fun all-cases(names : list<int>, cases : list<(int,bool)>) : <div,exn> bool
+    match names
+      Nil -> go(cases)
+      Cons(n,ns) -> all-cases(ns,Cons((n,True),cases)) && all-cases(ns,Cons((n,False),cases))
+  implementation(fn(){all-cases(parameters(a,parameters(b,[])),[])},
+                 fn(){unsafe-ptr-eq(a,b) || same(a,b) || go([])})
