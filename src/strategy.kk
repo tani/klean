@@ -93,8 +93,21 @@ fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
         match attempt(order,budget,action)
           Just(answer) -> Just(answer)
           Nothing -> alternatives(rest,budget)
+  // Try every order at the first boundary. When the budget grows, rotate
+  // through them so each receives more time without restarting all three.
+  val orders = [Projection-first,Right-first,Left-first]
+  fun after(order : unfolding) : unfolding
+    match order
+      Projection-first -> Right-first
+      Right-first -> Left-first
+      _ -> Projection-first
+  var next := Projection-first
   with ctl try-other-orders(budget)
-    match alternatives([Projection-first,Right-first,Left-first],budget)
+    val result = if budget==512 then alternatives(orders,budget) else
+      val order = next
+      next := after(order)
+      attempt(order,budget,action)
+    match result
       Just(answer) -> answer
       Nothing -> resume(())
   var alternate := 512

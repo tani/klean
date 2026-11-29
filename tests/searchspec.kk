@@ -138,6 +138,12 @@ pub fun main()
   val finished = interpret(Guided(By-height)){conversion{spends(5000,True)}}
   val unequal = interpret(Guided(By-height)){conversion{spends(5000,False)}}
   if !finished || unequal then throw("resumed comparison lost its answer")
+  val late = interpret(Guided(By-height))
+    conversion
+      match current-plan
+        Guided(Left-first) -> spends(3000,False)
+        _ -> diverge().is-just
+  if late then throw("rotating orders lost a completed negative answer")
   val error = try
     interpret(Guided(By-height)){conversion{throw("kernel error")}}
   match error
