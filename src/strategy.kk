@@ -43,14 +43,18 @@ pub inline fun first-step(candidate : () -> <search|e> maybe<a>, rule : () -> <s
   with known { candidate().map(Just) }
   rule()
 
+// Score a side only when its operand changes. Fixed orders use small
+// constant scores, leaving the actual height of both operands untouched.
+pub inline fun unfolding-score(right : bool, rank : bool -> <search|e> int) : <search|e> int
+  match current-plan
+    Guided(Projection-first) -> rank(True)
+    Guided(By-height) -> rank(False)
+    Guided(Right-first) -> if right then 1 else 0
+    _ -> 0
+
 // Ask for ranks only when the active order uses them.
 pub fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
-  match current-plan
-    Direct -> False
-    Guided(Left-first) -> False
-    Guided(Right-first) -> True
-    Guided(Projection-first) -> right(True) > left(True)
-    Guided(By-height) -> right(False) > left(False)
+  unfolding-score(True,right) > unfolding-score(False,left)
 
 // One delta step in a pair, preserving the orientation of the judgment.
 pub fun unfold-pair(l : a, r : a, rank : (a,bool) -> <div,exn,search> int,

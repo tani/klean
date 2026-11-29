@@ -725,31 +725,38 @@ pub noinline fun compare-reductions(l : value, r : value,
                          rank : (value,bool) -> <div,exn,search> int,
                          reduce : value -> <div,exn,search> maybe<value>,
                          at-end : (value,value) -> <div,exn,search> bool) : <div,exn,search> bool
-  fun walk(x : value, y : value, stopped : stopped-side) : <div,exn,search> bool
+  fun walk(x : value, y : value, stopped : stopped-side,
+           x-score : maybe<int>, y-score : maybe<int>) : <div,exn,search> bool
     checkpoint()
     match match-heads(x,y)
       Just(answer) -> answer
       Nothing -> match stopped
         Left-stopped -> match reduce(y)
-          Just(b) -> walk(x,b,Left-stopped)
+          Just(b) -> walk(x,b,Left-stopped,Nothing,Nothing)
           Nothing -> at-end(x,y)
         Right-stopped -> match reduce(x)
-          Just(a) -> walk(a,y,Right-stopped)
+          Just(a) -> walk(a,y,Right-stopped,Nothing,Nothing)
           Nothing -> at-end(x,y)
         Neither-stopped ->
-          if prefer-right(fn(p){rank(x,p)},fn(p){rank(y,p)}) then
+          val left = match x-score
+            Just(score) -> score
+            Nothing -> unfolding-score(False,fn(p){rank(x,p)})
+          val right = match y-score
+            Just(score) -> score
+            Nothing -> unfolding-score(True,fn(p){rank(y,p)})
+          if right>left then
             match reduce(y)
-              Just(b) -> walk(x,b,Neither-stopped)
+              Just(b) -> walk(x,b,Neither-stopped,Just(left),Nothing)
               Nothing -> match reduce(x)
-                Just(a) -> walk(a,y,Right-stopped)
+                Just(a) -> walk(a,y,Right-stopped,Nothing,Nothing)
                 Nothing -> at-end(x,y)
           else
             match reduce(x)
-              Just(a) -> walk(a,y,Neither-stopped)
+              Just(a) -> walk(a,y,Neither-stopped,Nothing,Just(right))
               Nothing -> match reduce(y)
-                Just(b) -> walk(x,b,Left-stopped)
+                Just(b) -> walk(x,b,Left-stopped,Nothing,Nothing)
                 Nothing -> at-end(x,y)
-  walk(l,r,Neither-stopped)
+  walk(l,r,Neither-stopped,Nothing,Nothing)
 
 // Compare a constructor chain with a literal without recovering a function
 // type at each succ. A neutral tail can still reduce in ordinary conversion.
