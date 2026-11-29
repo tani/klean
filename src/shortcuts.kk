@@ -361,6 +361,42 @@ noinline fun zip-all-lists(name : int, us : list<level>, nil : int, cons : int, 
               Just(Applied(Applied(Applied(Global(cons,[w]),c),item),tail))
     _ -> Nothing
 
+// A checked constraint can be tightened after a single pass over its
+// integer coefficients. The all-zero case still depends on its bounds.
+noinline fun tidy-constraint(spec : constraint-normalization, args : list<suspension>,
+                            normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  val Constraint-normalization(ints,negative,prod,pair,none,some-ctor,negate,divide,scale,divide-coeffs) = spec
+  val List-constructors(nil,cons,_,positive,z,k) = ints
+  fun summary(xs : suspension, leading : int, divisor : int) : <div,exn,search> maybe<(int,int)>
+    match spine(normalize(xs.force-value))
+      (Global(c,_),[_]) | c==nil -> Just((leading,divisor))
+      (Global(c,_),[_,x,rest]) | c==cons ->
+        match as-integer(normalize,x,z,k,positive,negative)
+          Just(i) -> summary(rest,if leading==0 then i else leading,gcd-of(divisor,i.abs))
+          Nothing -> Nothing
+      _ -> Nothing
+  fun call(n : int, xs : list<suspension>)
+    xs.foldl(Global(n,[]),Applied)
+  match args
+    [input] -> match spine(normalize(input.force-value))
+      (Global(c,_),[ty1,ty2,bounds,coeffs]) | c==pair ->
+        match summary(coeffs,0,0)
+          Just((_,0)) -> Nothing
+          Just((leading,gcd)) ->
+            val product-type = Ready(Applied(Applied(Global(prod,[Zero,Zero]),ty1),ty2))
+            if leading>0 && gcd==1 then return Just(Applied(Global(none,[Zero]),product-type))
+            val bound = if leading<0 then defer{call(negate,[bounds])} else bounds
+            val cs = if leading<0 then defer{call(scale,[coeffs,Ready(signed-literal(-1,z,k,positive,negative))])} else coeffs
+            val divisor = Ready(Natural(gcd,z,k))
+            val integer-divisor = Ready(signed-literal(gcd,z,k,positive,negative))
+            val normalized-bound = if gcd==1 then bound else defer{call(divide,[bound,divisor])}
+            val normalized-coeffs = if gcd==1 then cs else defer{call(divide-coeffs,[cs,integer-divisor])}
+            val pair-value = Applied(Applied(Applied(Applied(Global(pair,[Zero,Zero]),ty1),ty2),normalized-bound),normalized-coeffs)
+            Just(Applied(Applied(Global(some-ctor,[Zero]),product-type),Ready(pair-value)))
+          Nothing -> Nothing
+      _ -> Nothing
+    _ -> Nothing
+
 pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -373,6 +409,7 @@ pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : li
     Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
     List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
     List-zip-all(_,nil,cons,none,some-ctor) -> zip-all-lists(name,us,nil,cons,none,some-ctor,args,normalize)
+    Tidy-constraint(_,spec) -> tidy-constraint(spec,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -698,6 +735,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-zip-all(_,_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (Tidy-constraint(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -817,6 +855,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Integer-list-query(rank,_,_,_) -> step(rank)
             List-recursion(rank,_,_,_) -> step(rank)
             List-zip-all(rank,_,_,_,_) -> step(rank)
+            Tidy-constraint(rank,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -843,6 +882,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Integer-list-query(rank,_,_,_) -> rank
       List-recursion(rank,_,_,_) -> rank
       List-zip-all(rank,_,_,_,_) -> rank
+      Tidy-constraint(rank,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0

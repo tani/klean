@@ -285,8 +285,41 @@ fun certify-list-zip-all(a : archive, g : globals, n : int, d : decl) : <div,exn
   if checked!="2e5022b3a8e07970616b66ada421de9c410600d3137c4dcb8992337cd8574d73" then return Nothing
   Just(Decl(d.params,d.signature,d.definition,List-zip-all(height,nil,cons,none,some-ctor)))
 
+fun certify-constraint-normalization(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val nil = builtin(a,["List","nil"])
+  val cons = builtin(a,["List","cons"])
+  val element = builtin(a,["Int"])
+  val positive = builtin(a,["Int","ofNat"])
+  val negative = builtin(a,["Int","negSucc"])
+  val z = builtin(a,["Nat","zero"])
+  val k = builtin(a,["Nat","succ"])
+  val prod = builtin(a,["Prod"])
+  val pair = builtin(a,["Prod","mk"])
+  val constraint = builtin(a,["Lean","Omega","Constraint"])
+  val coeffs = builtin(a,["Lean","Omega","Coeffs"])
+  val none = builtin(a,["Option","none"])
+  val some-ctor = builtin(a,["Option","some"])
+  val negate = builtin(a,["Lean","Omega","Constraint","neg"])
+  val divide = builtin(a,["Lean","Omega","Constraint","div"])
+  val scale = builtin(a,["Lean","Omega","Coeffs","smul"])
+  val divide-coeffs = builtin(a,["Lean","Omega","Coeffs","sdiv"])
+  val roots = [n,nil,cons,element,positive,negative,z,k,prod,pair,constraint,coeffs,none,some-ctor,negate,divide,scale,divide-coeffs]
+  val actual = digest(g,roots)
+  if actual!="dbaf123fdf835bda586ae4d0b7ec50c0502fc412dd435aae3083c2902258169b" then return Nothing
+  val ints = List-constructors(nil,cons,element,positive,z,k)
+  val spec = Constraint-normalization(ints,negative,prod,pair,none,some-ctor,negate,divide,scale,divide-coeffs)
+  Just(Decl(d.params,d.signature,d.definition,Tidy-constraint(height,spec)))
+
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["Lean","Omega","tidy?"] | tag=="def" ->
+      val candidate = try{certify-constraint-normalization(a,checked,n.symbol,d)}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["List","zipWithAll"] | tag=="def" ->
       val candidate = try{certify-list-zip-all(a,checked,n.symbol,d)}
       match candidate

@@ -32,6 +32,18 @@ pub type integer-list-query
   Leading
   Gcd
 
+pub struct constraint-normalization
+  integers : list-constructors
+  negative : int
+  product : int
+  pair : int
+  none : int
+  some-ctor : int
+  negate : int
+  divide : int
+  scale-coefficients : int
+  divide-coefficients : int
+
 pub type role
   Ordinary
   Definition(height : int)
@@ -43,6 +55,7 @@ pub type role
   Integer-list-query(height : int, query : integer-list-query, constructors : list-constructors, negative : int)
   List-recursion(height : int, maps : bool, nil : int, cons : int)
   List-zip-all(height : int, nil : int, cons : int, none : int, some-ctor : int)
+  Tidy-constraint(height : int, normalization : constraint-normalization)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)
