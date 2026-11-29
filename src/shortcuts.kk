@@ -309,7 +309,31 @@ noinline fun query-integer-list(query : integer-list-query, spec : list-construc
     [xs] -> walk(xs,0)
     _ -> Nothing
 
-pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+// Compute an equation of map or foldr while keeping both the new element
+// and the recursive result suspended.
+noinline fun reduce-list-recursion(name : int, us : list<level>, maps : bool, nil : int, cons : int,
+                                  args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  fun select(xs : suspension, empty : () -> <div,exn> value,
+             next : (suspension,suspension) -> <div,exn> value)
+    match spine(normalize(xs.force-value))
+      (Global(c,_),[_]) | c==nil -> Just(empty())
+      (Global(c,_),[_,x,tail]) | c==cons -> Just(next(x,tail))
+      _ -> Nothing
+  match (maps,us,args)
+    (True,[_,out],[a,b,f,xs]) ->
+      select(xs,fn(){Applied(Global(nil,[out]),b)},fn(x,tail){
+        val item = defer{apply-value(f.force-value,x)}
+        val rest = defer{[a,b,f,tail].foldl(Global(name,us),Applied)}
+        Applied(Applied(Applied(Global(cons,[out]),b),item),rest)
+      })
+    (False,_,Cons(a,Cons(b,Cons(f,Cons(init,Cons(xs,extra)))))) ->
+      select(xs,fn(){extra.foldl(init.force-value,apply-value)},fn(x,tail){
+        val rest = defer{[a,b,f,init,tail].foldl(Global(name,us),Applied)}
+        extra.foldl(apply-value(apply-value(f.force-value,x),rest),apply-value)
+      })
+    _ -> Nothing
+
+pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
       Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
@@ -319,6 +343,7 @@ pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, no
     Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
     Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
     Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
+    List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -638,6 +663,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Option-default(_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -755,6 +781,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Option-default(rank,_,_) -> step(rank)
             Integer-list-set(rank,_) -> step(rank)
             Integer-list-query(rank,_,_,_) -> step(rank)
+            List-recursion(rank,_,_,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -779,6 +806,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Option-default(rank,_,_) -> rank
       Integer-list-set(rank,_) -> rank
       Integer-list-query(rank,_,_,_) -> rank
+      List-recursion(rank,_,_,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0

@@ -254,8 +254,24 @@ fun certify-integer-list-query(a : archive, g : globals, n : int, d : decl, op :
   val query = if op=="leading" then Leading else Gcd
   Just(Decl(d.params,d.signature,d.definition,Integer-list-query(height,query,constructors,negative)))
 
+fun certify-list-recursion(a : archive, g : globals, n : int, d : decl, maps : bool) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val nil = builtin(a,["List","nil"])
+  val cons = builtin(a,["List","cons"])
+  val checked = digest(g,[n,nil,cons])
+  val expected = if maps then "88e8a078b508dfe37113a381a5570e2073553c63bb4e670e75bcf0a57a173a1a" else "9c1f3636812bf764fbf9bb6724fe297b1f7d5fbf1f89cde21ffc3fa4e540f735"
+  if checked!=expected then return Nothing
+  Just(Decl(d.params,d.signature,d.definition,List-recursion(height,maps,nil,cons)))
+
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["List",op] | tag=="def" && (op=="map" || op=="foldr") ->
+      val candidate = try{certify-list-recursion(a,checked,n.symbol,d,op=="map")}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["Lean","Omega","IntList",op] | tag=="def" && (op=="leading" || op=="gcd") ->
       val candidate = try{certify-integer-list-query(a,checked,n.symbol,d,op)}
       match candidate
