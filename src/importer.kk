@@ -1,0 +1,269 @@
+module importer
+
+import ndjson
+import table
+import symbols
+import universe
+import kernel
+import inductive
+import arithmetic
+
+struct name-ref
+  symbol : int
+  label : string
+
+pub struct archive
+  header : bool
+  names : table<name-ref>
+  symbols : symbols
+  levels : table<level>
+  expressions : table<expr>
+  environment : globals
+  count : int
+
+fun copy(a : archive, header : bool = a.header, names : table<name-ref> = a.names,
+         symbols : symbols = a.symbols, levels : table<level> = a.levels,
+         expressions : table<expr> = a.expressions, environment : globals = a.environment,
+         count : int = a.count)
+  Archive(header,names,symbols,levels,expressions,environment,count)
+
+pub fun initial() : <div,exn> archive
+  Archive(False,Empty.put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),Empty,Empty,0)
+
+fun fields(j : json) : exn list<(string,json)>
+  match j
+    Obj(fs) -> fs
+    _ -> throw("expected object")
+
+fun member(j : json, k : string) : exn json
+  match j.fields.lookup(fn(s){ s == k })
+    Just(x) -> x
+    Nothing -> throw("missing field " ++ k)
+
+fun nat(j : json) : exn int
+  match j
+    Num(i) | i >= 0 -> i
+    _ -> throw("expected natural number")
+
+fun text(j : json) : exn string
+  match j
+    Str(s) -> s
+    _ -> throw("expected string")
+
+fun items(j : json) : exn list<json>
+  match j
+    Arr(xs) -> xs
+    _ -> throw("expected array")
+
+fun safe-flag(j : json) : exn ()
+  match j.member("isUnsafe")
+    Flag(False) -> ()
+    _ -> throw("expected a safe declaration")
+
+fun name-at(a : archive, j : json)
+  a.names.fetch(j.nat)
+
+fun level-at(a : archive, j : json)
+  a.levels.fetch(j.nat)
+
+fun expr-at(a : archive, j : json)
+  a.expressions.fetch(j.nat)
+
+fun add-name(a : archive, id : int, tag : string, j : json)
+  val parent = name-at(a,j.member("pre"))
+  val segment = match tag
+    "str" -> j.member("str").text
+    "num" -> j.member("i").nat.show
+    _ -> throw("unknown name tag " ++ tag)
+  val (symbols,sym) = intern(a.symbols,parent.symbol.show ++ tag ++ segment,id)
+  val label = if parent.symbol == 0 then segment else parent.label ++ "." ++ segment
+  a.copy(names=a.names.put(id,Name-ref(sym,label)),symbols=symbols)
+
+fun read-level(a : archive, tag : string, j : json)
+  match tag
+    "succ" -> Succ(level-at(a,j))
+    "param" ->
+      val n = name-at(a,j).symbol
+      if n == 0 then throw("anonymous universe parameter") else Param(n)
+    _ -> match j.items
+      [x,y] -> match tag
+        "max" -> Max(level-at(a,x),level-at(a,y))
+        "imax" -> Imax(level-at(a,x),level-at(a,y))
+        _ -> throw("unknown universe tag " ++ tag)
+      _ -> throw("expected two level indices")
+
+fun builtin(a : archive, path : list<string>) : <div,exn> int
+  path.foldl(0,fn(parent,segment){
+    val (_,id) = intern(a.symbols,parent.show ++ "str" ++ segment,-1)
+    if id<0 then throw("missing literal prerequisite " ++ path.join(".")) else id
+  })
+
+fun numeral(a : archive, i : int) : <div,exn> expr
+  val n = builtin(a,["Nat"])
+  val z = builtin(a,["Nat","zero"])
+  val k = builtin(a,["Nat","succ"])
+  if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
+  else throw("invalid Nat literal prerequisites")
+
+fun read-expr(a : archive, tag : string, j : json)
+  fun child(k){ expr-at(a,j.member(k)) }
+  fun binder()
+    val _ = name-at(a,j.member("name"))
+    match j.member("binderInfo").text
+      "default" -> ()
+      "implicit" -> ()
+      "strictImplicit" -> ()
+      "instImplicit" -> ()
+      _ -> throw("invalid binder information")
+  match tag
+    "natVal" ->
+      val digits = j.text
+      if digits=="" || !digits.list.all(fn(c){ c >= '0' && c <= '9' }) then throw("invalid natural literal")
+      numeral(a,digits.parse-int.unjust)
+    "strVal" ->
+      val char-type = Const(builtin(a,["Char"]),[])
+      val nil = App(Const(builtin(a,["List","nil"]),[Zero]),char-type)
+      val cons = App(Const(builtin(a,["List","cons"]),[Zero]),char-type)
+      val of-nat = Const(builtin(a,["Char","ofNat"]),[])
+      val chars = j.text.list.foldr(nil,fn(c,rest){ App(App(cons,App(of-nat,numeral(a,c.int))),rest) })
+      Let(Const(builtin(a,["String"]),[]),App(Const(builtin(a,["String","ofList"]),[]),chars),Bound(0))
+    "bvar" -> Bound(j.nat)
+    "sort" -> Sort(level-at(a,j))
+    "const" -> Const(name-at(a,j.member("name")).symbol,j.member("us").items.map(fn(i){level-at(a,i)}))
+    "proj" -> Proj(name-at(a,j.member("typeName")).symbol,j.member("idx").nat,child("struct"))
+    "app" -> App(child("fn"),child("arg"))
+    "forallE" -> { binder(); Pi(child("type"),child("body")) }
+    "lam" -> { binder(); Lam(child("type"),child("body")) }
+    "letE" ->
+      val _ = name-at(a,j.member("name"))
+      val _ = j.member("nondep").flag
+      Let(child("type"),child("value"),child("body"))
+    "mdata" -> child("expr")
+    _ -> throw("unsupported expression " ++ tag)
+
+fun unique(xs : list<int>) : bool
+  match xs
+    Nil -> True
+    Cons(x,rest) -> x > 0 && !rest.any(fn(i){i==x}) && unique(rest)
+
+fun add-declaration(a : archive, tag : string, j : json)
+  val n = name-at(a,j.member("name"))
+  with try-exn-prepend(n.label)
+  if n.symbol == 0 then throw("anonymous declaration")
+  val params = j.member("levelParams").items.map(fn(x){ name-at(a,x).symbol })
+  if !unique(params) then throw("invalid universe parameter list")
+  val ty = expr-at(a,j.member("type"))
+  val rhs = match tag
+    "axiom" -> { safe-flag(j); Nothing }
+    "thm" -> Just(expr-at(a,j.member("value")))
+    "opaque" -> { safe-flag(j); Just(expr-at(a,j.member("value"))) }
+    "def" ->
+      if j.member("safety").text != "safe" then throw("expected a safe definition")
+      Just(expr-at(a,j.member("value")))
+    _ -> throw("unsupported declaration " ++ tag)
+  val body = if tag == "def" || tag == "thm" then rhs else Nothing
+  val reduction = if tag=="def" then match j.member("hints")
+    Str("abbrev") -> Definition(4294967296)
+    Str("opaque") -> Definition(0)
+    hints -> Definition(hints.member("regular").nat)
+   else Ordinary
+  val d = Decl(params,ty,body,reduction)
+  val checked = declare(a.environment,n.symbol,d,rhs,tag=="thm")
+  val g = match n.label.split(".")
+    ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
+      // Certification is optional. A well-typed definition can occur before
+      // the standard prerequisites or use another implementation entirely.
+      val candidate = try
+        if builtin(a,["Nat",op])!=n.symbol then d else
+          certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
+      match candidate
+        Ok(fast) -> a.environment.put(n.symbol,fast)
+        Error(_) -> checked
+    _ -> checked
+  a.copy(environment=g,count=a.count+1)
+
+fun flag(j : json)
+  match j
+    Flag(v) -> v
+    _ -> throw("expected boolean")
+
+fun same-list(a : list<int>, b : list<int>)
+  a.length==b.length && a.zip(b).all(fn((x,y)){x==y})
+
+fun add-family(a : archive, j : json)
+  fun symbol-id(x){ name-at(a,x).symbol }
+  fun ids(x,k){ x.member(k).items.map(symbol-id) }
+  fun natural(x,k){ x.member(k).nat }
+  fun require(b : bool,msg : string){ if !b then throw(msg) }
+  fun entry-of(x,role)
+    safe-flag(x)
+    val params = ids(x,"levelParams")
+    require(unique(params),"invalid universe parameters")
+    val n = symbol-id(x.member("name"))
+    require(n>0,"anonymous declaration")
+    Entry(n,Decl(params,expr-at(a,x.member("type")),Nothing,role))
+  val t = match j.member("types").items
+    [one] -> one
+    _ -> throw("unsupported mutual inductive block")
+  with try-exn-prepend(name-at(a,t.member("name")).label)
+  val ind = entry-of(t,Ordinary)
+  val n = ind.name
+  val np = natural(t,"numParams")
+  val ni = natural(t,"numIndices")
+  val nested = natural(t,"numNested")
+  require(same-list(ids(t,"all"),[n]),"invalid inductive group")
+  val cs = j.member("ctors").items.map-indexed fn(i,c)
+    val e = entry-of(c,Constructor(n))
+    require(symbol-id(c.member("induct"))==n && natural(c,"cidx")==i && natural(c,"numParams")==np,"invalid constructor metadata")
+    require(same-list(e.info.params,ind.info.params),"constructor universe parameters")
+    Constructor-spec(e,natural(c,"numFields"))
+  require(same-list(ids(t,"ctors"),cs.map(fn(c){c.data.name})),"invalid constructor list")
+  val rs = j.member("recs").items
+  require(rs.length==nested+1,"incorrect recursor count")
+  val specs = rs.map fn(r)
+    val rec = entry-of(r,Ordinary)
+    require(same-list(ids(r,"all"),[n]),"invalid recursor group")
+    require(natural(r,"numParams")==np && natural(r,"numIndices")==ni && natural(r,"numMotives")==rs.length,"invalid recursor metadata")
+    val rules = r.member("rules").items.map(fn(rule){
+      Rule(symbol-id(rule.member("ctor")),natural(rule,"nfields"),expr-at(a,rule.member("rhs")))
+    })
+    Recursor-spec(rec,rules,r.member("k").flag)
+  val minors = specs.map(fn(r){r.rules.length}).sum
+  require(rs.all(fn(r){natural(r,"numMinors")==minors}),"invalid minor premise count")
+  val ordered = specs.map-indexed fn(i,_)
+    val suffix = if i==0 then "rec" else "rec_" ++ i.show
+    val (_,id) = intern(a.symbols,n.show ++ "str" ++ suffix,-1)
+    match specs.find(fn(s){s.data.name==id})
+      Just(s) -> s
+      Nothing -> throw("missing recursor " ++ suffix)
+  val g = if nested==0 then check-family(a.environment,ind,np,ni,cs,ordered.head.unjust)
+          elif np==0 && ni==0 then check-nested(a.environment,ind,cs,ordered)
+          else throw("unsupported parameterized nested family")
+  a.copy(environment=g,count=a.count+cs.length+rs.length+1)
+
+pub fun record(a : archive, row : json) : <div,exn> archive
+  val fs = row.fields
+  if !a.header then
+    if fs.length!=1 then throw("expected a single metadata record")
+    val version = row.member("meta").member("format").member("version").text
+    if version != "3.1.0" then throw("unsupported export version " ++ version)
+    a.copy(header=True)
+  else match fs
+    [(tag,j)] -> match tag
+      "inductive" -> add-family(a,j)
+      "quot" ->
+        val ps = j.member("levelParams").items.map(fn(x){name-at(a,x).symbol})
+        if !unique(ps) then throw("invalid universe parameters")
+        val n = name-at(a,j.member("name"))
+        val e = Entry(n.symbol,Decl(ps,expr-at(a,j.member("type")),Nothing,Ordinary))
+        val g = check-quotient(a.environment,e,j.member("kind").text,fn(path){builtin(a,path)})
+        a.copy(environment=g,count=a.count+1)
+      _ -> add-declaration(a,tag,j)
+    [p,q] ->
+      val ((index,k),(tag,j)) = if p.fst == "ie" || p.fst == "in" || p.fst == "il" then (p,q) else (q,p)
+      match index
+        "in" -> add-name(a,k.nat,tag,j)
+        "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
+        "ie" -> a.copy(expressions=a.expressions.put(k.nat,read-expr(a,tag,j)))
+        _ -> throw("unknown record tag " ++ index)
+    _ -> throw("invalid export record")

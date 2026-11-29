@@ -1,0 +1,3 @@
+[submodule "reference/nano-lean"]
+	path = reference/nano-lean
+	url = https://github.com/sdiehl/nano-lean
