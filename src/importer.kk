@@ -5,6 +5,7 @@ import strategy
 import ndjson
 import table
 import symbols
+import pool
 import universe
 import kernel
 import inductive
@@ -21,24 +22,24 @@ struct checked-theorem
 
 pub struct archive
   header : bool
-  names : table<name-ref>
+  names : pool<name-ref>
   symbols : symbols
   levels : table<level>
-  expressions : table<expr>
+  expressions : pool<expr>
   environment : globals
   nat-ctors : maybe<(int,int)>
   previous : maybe<checked-theorem>
   count : int
 
-fun copy(a : archive, header : bool = a.header, names : table<name-ref> = a.names,
+fun copy(a : archive, header : bool = a.header, names : pool<name-ref> = a.names,
          symbols : symbols = a.symbols, levels : table<level> = a.levels,
-         expressions : table<expr> = a.expressions, environment : globals = a.environment,
+         expressions : pool<expr> = a.expressions, environment : globals = a.environment,
          count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors,
          previous : maybe<checked-theorem> = a.previous)
   Archive(header,names,symbols,levels,expressions,environment,nat-ctors,previous,count)
 
 pub fun initial() : <div,exn> archive
-  Archive(False,Empty.put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),Empty,Empty,Nothing,Nothing,0)
+  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,Nothing,0)
 
 fun fields(j : json) : exn list<(string,json)>
   match j

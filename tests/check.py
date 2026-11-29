@@ -87,6 +87,15 @@ with tempfile.TemporaryDirectory() as tmp:
                     + r',"\u00780":1}}}' + "\n")
     check(path, False, diagnostic="line 1")
 
+    # A dense page and an out-of-order ID can coexist. All references and
+    # duplicate checks still apply across that boundary.
+    rows = [json.loads(meta), *({"ie": i, "sort": 0} for i in [80, *range(65)])]
+    rows.append({"ie": 65, "app": {"fn": 31, "arg": 80}})
+    for duplicate in (None, 31, 80):
+        extra = [] if duplicate is None else [{"ie": duplicate, "sort": 0}]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
+        check(path, duplicate is None)
+
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"
     source = (fixtures / "primitives.ndjson").read_text()
