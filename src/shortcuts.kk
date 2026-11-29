@@ -528,12 +528,10 @@ fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int
     advance(left,right,offset)
   if fuel<=0 then return -1
   match (l,r)
-    (From-term(a,_),From-term(b,_)) -> match (a.term,b.term)
-      (App(_,_,i,slots),App(_,_,j,_)) | i==j ->
-        if same-substitution(a.universes,b.universes) then
-          val remaining = compare-slots(a.locals,b.locals,slots,fuel - 1)
-          if remaining>=0 then return remaining
-      _ -> ()
+    (From-application(i,slots,ls,us,_),From-application(j,_,rs,vs,_)) | i==j ->
+      if same-substitution(us,vs) then
+        val remaining = compare-slots(ls,rs,slots,fuel - 1)
+        if remaining>=0 then return remaining
     _ -> ()
   matching-budget(l.force-value,r.force-value,depth,fuel)
 

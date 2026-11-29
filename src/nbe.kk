@@ -27,7 +27,8 @@ pub struct closure
 pub type suspension
   Ready(result : value)
   Deferred(computation : delayed<<div,exn>,value>)
-  From-term(origin : closure, evaluated : delayed<<div,exn>,value>)
+  From-application(origin : int, slots : int64, locals : list<suspension>,
+                   universes : substitution, evaluated : delayed<<div,exn>,value>)
 
 pub inline fun defer(action : () -> <div,exn> value) : suspension
   Deferred(delay(action))
@@ -36,7 +37,7 @@ pub inline fun force-value(x : suspension) : <div,exn> value
   match x
     Ready(v) -> v
     Deferred(thunk) -> thunk.force
-    From-term(_,thunk) -> thunk.force
+    From-application(_,_,_,_,thunk) -> thunk.force
 
 pub fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
@@ -56,7 +57,7 @@ pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> 
     Const(n,[]) -> Ready(Global(n,[]))
     NatLit(i,z,k) -> Ready(Natural(i,z,k))
     Sort(Zero) -> Ready(VSort(Zero))
-    App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-term(Closure(e,env,s),delay{evaluate(e,env,s)})
+    App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-application(id,slots,env,s,delay{evaluate(e,env,s)})
     _ -> defer{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn> value
