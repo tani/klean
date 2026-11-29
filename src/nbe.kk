@@ -1,0 +1,63 @@
+module nbe
+
+import syntax
+import strategy
+import universe
+
+pub alias substitution = list<(int,level)>
+
+pub type value
+  Natural(number : int, zero : int, successor : int)
+  Projected(owner : int, field : int, record : value)
+  VSort(u : level)
+  Local(depth : int, annotation : value)
+  Global(name : int, us : list<level>)
+  Applied(f : value, x : delayed<<div,exn,search>,value>)
+  Lambda(domain : delayed<<div,exn,search>,value>, body : closure)
+  Product(domain : delayed<<div,exn,search>,value>, body : closure)
+
+pub struct closure
+  term : expr
+  locals : list<delayed<<div,exn,search>,value>>
+  universes : substitution
+
+pub alias suspension = delayed<<div,exn,search>,value>
+
+pub fun instance-of(d : decl, us : list<level>) : exn substitution
+  if d.params.length != us.length then throw("wrong number of universe arguments")
+  d.params.zip(us)
+
+// Passing a variable preserves its original suspension. Wrapping it in a new
+// delayed lookup at every beta step creates a chain of redundant thunks.
+pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> suspension
+  match e
+    Bound(i) -> env[i].unjust
+    _ -> delay{evaluate(e,env,s)}
+
+pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> value
+  match e
+    NatLit(i,z,k) -> Natural(i,z,k)
+    Proj(n,i,r) -> Projected(n,i,evaluate(r,env,s))
+    Bound(i) -> match env[i]
+      Just(x) -> x.force
+      Nothing -> throw("unbound variable " ++ i.show)
+    Sort(u) -> VSort(instantiate(u,s))
+    Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
+    App(f,x) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
+    Pi(a,b) -> Product(suspend(a,env,s),Closure(b,env,s))
+    Lam(a,b) -> Lambda(suspend(a,env,s),Closure(b,env,s))
+    Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)
+
+pub fun open-body(c : closure, arg : suspension) : <div,exn,search> value
+  evaluate(c.term,Cons(arg,c.locals),c.universes)
+
+pub fun apply-value(f : value, x : suspension) : <div,exn,search> value
+  match f
+    Lambda(_,b) -> open-body(b,x)
+    _ -> Applied(f,x)
+
+pub fun spine(v : value, args : list<suspension> = [])
+  match v
+    Applied(f,x) -> spine(f,Cons(x,args))
+    Natural(i,z,k) -> if i==0 then (Global(z,[]),args) else (Global(k,[]),Cons(memo(Natural(i - 1,z,k)),args))
+    _ -> (v,args)

@@ -34,11 +34,25 @@ levels. Conversion compares semantic values and unfolds definitions on demand.
 Both execution modes use the same typing and conversion rules, including
 proof irrelevance, function and structure eta, and recursor reduction.
 
-`src/strategy.kk` defines the Koka `search` effect and its handlers.
-In the kernel, `shortcut{test}` offers a sufficient test for equality,
-`implementation(by-rule,fast)` offers two delayed computations of the same
-result, and `unfold-pair` offers one reduction on either side. The handler
-selects the work to run. `checkpoint()` marks a conversion or unfolding step.
+The NbE values and evaluator live in `src/nbe.kk`, the typing and conversion
+rules in `src/kernel.kk`, and their optional algorithms in `src/shortcuts.kk`.
+For example, the application rule reads:
+
+```koka
+App(f,x) ->
+  with implementation { infer-application(premises(),g,e,env,types,depth,s) }
+  val (dom,cod) = product-of(g,local-infer(f),depth)
+  check(g,x,dom,env,types,depth,s)
+  open-body(cod,suspend(x,env,s))
+```
+
+Koka's `with` passes the rest of the block as a delayed final argument. The
+`search` handler in `src/strategy.kk` selects the execution plan.
+`implementation` offers a complete alternative. `known` offers an answer
+when it returns `Just`, including `Just(False)`. `proven` offers a sufficient
+proof, and `first-step` offers an optional reduction. A miss resumes the rule
+below the annotation. The direct plan skips every candidate.
+`checkpoint()` marks a conversion or unfolding step.
 
 * `klean FILE.ndjson` uses shallow comparison, certified arithmetic and
   demand-driven universe splitting. Conversion starts with a budget of 512

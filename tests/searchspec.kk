@@ -64,10 +64,26 @@ pub fun main()
   iterations(Guided(By-height))
   records(Direct)
   records(Guided(By-height))
+  val neg = interpret(Guided(By-height))
+    with known { Just(False) }
+    throw("known answer evaluated fallback")
+  if neg then throw("lost negative answer")
+  val miss = interpret(Guided(By-height))
+    with known { Nothing }
+    with proven { False }
+    True
+  if !miss then throw("miss discarded fallback")
+  val step = interpret(Guided(By-height))
+    with first-step { Nothing }
+    with first-step { Just(3) }
+    throw("successful reduction evaluated fallback")
+  if step.default(0) != 3 then throw("lost reduction")
   val direct = interpret(Direct)
     conversion
-      if shortcut(fn(){throw("direct evaluated the shortcut")}) then False else
-        implementation(fn(){True},fn(){throw("direct evaluated the fast branch")})
+      with known { throw("direct evaluated the candidate") }
+      with proven { throw("direct evaluated the shortcut") }
+      with implementation { throw("direct evaluated the fast branch") }
+      True
   if !direct then throw("direct comparison failed")
   if interpret(Direct,fn(){probe(8,fn(){throw("direct ran a probe")})}) then throw("unexpected shortcut")
   if interpret(Guided(By-height),fn(){probe(8,fn(){diverge().is-just})}) then throw("cutoff proved equality")

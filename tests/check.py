@@ -100,6 +100,12 @@ with tempfile.TemporaryDirectory() as tmp:
         for theory in (False, True):
             check(path, accepted, theory=theory)
 
+    # The theorem type alone cannot identify the checked proof.
+    bad = {"thm": dict(original, name=fresh, all=[fresh], value=original["type"])}
+    path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, bad]))
+    for theory in (False, True):
+        check(path, False, theory=theory)
+
     # Converting A600 to P requires more than one 512-step attempt in every
     # unfolding order. Both agreement and disagreement must survive the retry.
     chain = Path(tmp) / "aliases.ndjson"

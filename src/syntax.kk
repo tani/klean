@@ -1,0 +1,41 @@
+module syntax
+
+import universe
+import table
+
+pub type expr
+  NatLit(number : int, zero : int, successor : int)
+  Proj(owner : int, field : int, record : expr)
+  Bound(index : int)
+  Sort(u : level)
+  Const(name : int, us : list<level>)
+  App(f : expr, x : expr)
+  Lam(domain : expr, body : expr)
+  Pi(domain : expr, body : expr)
+  Let(annotation : expr, rhs : expr, body : expr)
+
+pub struct rule
+  constructor : int
+  fields : int
+  rhs : expr
+
+pub type role
+  Ordinary
+  Definition(height : int)
+  Forward(height : int, target : int)
+  Arithmetic(op : string, zero : int, successor : int, yes : int, no : int)
+  Quotient
+  Quotient-mk
+  Quotient-elim(ctor : int, major-index : int)
+  Family(parameters : int, constructors : list<int>, indices : int)
+  Constructor(owner : int)
+  Structure-ctor(owner : int, field-count : int)
+  Eliminator(preamble : int, indices : int, rules : list<rule>, k-like : bool, structure : bool)
+
+pub struct decl
+  params : list<int>
+  signature : expr
+  definition : maybe<expr>
+  role : role
+
+pub alias globals = table<decl>

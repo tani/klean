@@ -75,6 +75,10 @@ fun equal-expr(a : expr, b : expr) : <div,exn,search> bool
     (Proj(n,i,x),Proj(m,j,y)) -> n==m && i==j && equal-expr(x,y)
     _ -> False
 
+fun agrees(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
+  with proven { equal-expr(l,r) }
+  checked-equivalent(g,params,l,r)
+
 fun occurs(e : expr, n : int) : bool
   match e
     Const(m,_) -> n == m
@@ -167,7 +171,7 @@ pub fun check-family(g : globals, ind : entry, np : int, ni : int, cs : list<con
     (fresh - 2 - i,bind(s.fields ++ ihs,apps(m,s.indices ++ [ctor])))
   val common = ps ++ [motive] ++ minors
   val expected = bind(common ++ index-binders ++ [major],apps(m,variables(index-binders ++ [major])))
-  ensure(shortcut{equal-expr(expected,rd.signature)} || checked-equivalent(with-ctors,rd.params,expected,rd.signature),"invalid recursor type")
+  ensure(agrees(with-ctors,rd.params,expected,rd.signature),"invalid recursor type")
   val rec = Const(recursor.data.name,rd.params.map(Param))
   val derived = shapes.zip(minors).map fn((s,minor))
     val ihs = s.self-fields.map(fn((x,args,is)){ bind(args,apps(rec,variables(common) ++ is ++ [x]),True) })
@@ -175,7 +179,7 @@ pub fun check-family(g : globals, ind : entry, np : int, ni : int, cs : list<con
     Rule(s.ctor.data.name,s.fields.length,rhs)
   val complete = declare(with-ctors,recursor.data.name,Decl(rd.params,expected,Nothing,Eliminator(common.length,ni,derived,k,structure)),Nothing)
   ensure(derived.length == recursor.rules.length && derived.zip(recursor.rules).all(fn((x,y)){
-    x.constructor==y.constructor && x.fields==y.fields && (shortcut{equal-expr(x.rhs,y.rhs)} || checked-equivalent(complete,rd.params,x.rhs,y.rhs))
+    x.constructor==y.constructor && x.fields==y.fields && (agrees(complete,rd.params,x.rhs,y.rhs))
   }),"invalid recursor computation rule")
   complete
 
@@ -295,7 +299,7 @@ pub fun check-nested(g : globals, ind : entry, cs : list<constructor-spec>, recs
     val rd = r.data.info
     ensure(rd.params.length==first.params.length && rd.params.zip(first.params).all(fn((x,y)){x==y}) && !r.k-like,"nested recursor metadata")
     val ty = bind(common ++ [(major,domains[i].unjust)],App(variable(motives[i].unjust.fst),variable(major)))
-    ensure(shortcut{equal-expr(ty,rd.signature)} || checked-equivalent(with-ctors,rd.params,ty,rd.signature),"invalid nested recursor type")
+    ensure(agrees(with-ctors,rd.params,ty,rd.signature),"invalid nested recursor type")
     val rules = shapes.zip(minors).filter(fn((s,_)){s.motive-index==i}).map fn((s,minor))
       val calls = ihs(s).map(fn((x,j)){apps(Const(recs[j].unjust.data.name,rd.params.map(Param)),variables(common) ++ [x])})
       val rhs = bind(common ++ s.fields,apps(variable(minor.fst),variables(s.fields) ++ calls),True)
@@ -306,7 +310,7 @@ pub fun check-nested(g : globals, ind : entry, cs : list<constructor-spec>, recs
     match e.info.role
       Eliminator(_,_,derived,_,_) ->
         ensure(derived.length==r.rules.length && derived.zip(r.rules).all(fn((x,y)){
-          x.constructor==y.constructor && x.fields==y.fields && (shortcut{equal-expr(x.rhs,y.rhs)} || checked-equivalent(complete,e.info.params,x.rhs,y.rhs))
+          x.constructor==y.constructor && x.fields==y.fields && (agrees(complete,e.info.params,x.rhs,y.rhs))
         }),"invalid nested recursor computation rule")
       _ -> throw("expected recursor")
   complete

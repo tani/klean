@@ -2,8 +2,6 @@ module universe
 
 import strategy
 
-import std/core/unsafe
-
 pub type level
   Zero
   Param(name : int)
@@ -21,13 +19,13 @@ pub fun instantiate(u : level, subst : list<(int,level)>) : exn level
     Max(a,b) -> Max(instantiate(a,subst),instantiate(b,subst))
     Imax(a,b) -> Imax(instantiate(a,subst),instantiate(b,subst))
 
-fun same(a : level, b : level) : div bool
+pub fun same-level(a : level, b : level) : div bool
   match (a,b)
     (Zero,Zero) -> True
     (Param(i),Param(j)) -> i == j
-    (Succ(x),Succ(y)) -> same(x,y)
-    (Max(x,y),Max(z,w)) -> same(x,z) && same(y,w)
-    (Imax(x,y),Imax(z,w)) -> same(x,z) && same(y,w)
+    (Succ(x),Succ(y)) -> same-level(x,y)
+    (Max(x,y),Max(z,w)) -> same-level(x,z) && same-level(y,w)
+    (Imax(x,y),Imax(z,w)) -> same-level(x,z) && same-level(y,w)
     _ -> False
 
 // A maximum of atoms u+k. The distinguished variable -1 denotes zero.
@@ -73,12 +71,17 @@ fun combine(a : either<int,atoms>, b : either<int,atoms>)
     (Left(n),_) -> Left(n)
     (_,Left(n)) -> Left(n)
 
+fun compare-cases(a : level, b : level, cases : list<(int,bool)>) : <div,exn> bool
+  fun split(n)
+    compare-cases(a,b,Cons((n,True),cases)) && compare-cases(a,b,Cons((n,False),cases))
+  match (polynomial(a,cases,0),polynomial(b,cases,0))
+    (Right(xs),Right(ys)) -> covers(xs,ys) && covers(ys,xs)
+    (Left(n),_) -> split(n)
+    (_,Left(n)) -> split(n)
+
 pub fun equivalent(a : level, b : level) : <exn,div,search> bool
-  fun go(cases : list<(int,bool)>) : <div,exn> bool
-    match (polynomial(a,cases,0),polynomial(b,cases,0))
-      (Right(xs),Right(ys)) -> covers(xs,ys) && covers(ys,xs)
-      (Left(n),_) -> go(Cons((n,True),cases)) && go(Cons((n,False),cases))
-      (_,Left(n)) -> go(Cons((n,True),cases)) && go(Cons((n,False),cases))
+  with proven { same-level(a,b) }
+  with implementation { compare-cases(a,b,[]) }
   // Each parameter is either zero or a fresh variable plus one. After fixing
   // those cases, equality of the two maxima is exactly mutual coverage.
   fun parameters(u : level, acc : list<int>) : div list<int>
@@ -90,7 +93,6 @@ pub fun equivalent(a : level, b : level) : <exn,div,search> bool
       Imax(x,y) -> parameters(y,parameters(x,acc))
   fun all-cases(names : list<int>, cases : list<(int,bool)>) : <div,exn> bool
     match names
-      Nil -> go(cases)
+      Nil -> compare-cases(a,b,cases)
       Cons(n,ns) -> all-cases(ns,Cons((n,True),cases)) && all-cases(ns,Cons((n,False),cases))
-  implementation(fn(){all-cases(parameters(a,parameters(b,[])),[])},
-                 fn(){unsafe-ptr-eq(a,b) || same(a,b) || go([])})
+  all-cases(parameters(a,parameters(b,[])),[])

@@ -1,7 +1,6 @@
 module importer
 
 import strategy
-import std/core/unsafe
 
 import ndjson
 import table
@@ -17,8 +16,8 @@ struct name-ref
 
 struct checked-theorem
   params : list<int>
-  signature : expr
-  proof : expr
+  type-id : int
+  proof-id : int
 
 pub struct archive
   header : bool
@@ -110,17 +109,12 @@ fun builtin(a : archive, path : list<string>) : <div,exn> int
   })
 
 fun numeral(a : archive, i : int) : <div,exn,search> expr
-  fun by-rule()
-    val n = builtin(a,["Nat"])
-    val z = builtin(a,["Nat","zero"])
-    val k = builtin(a,["Nat","succ"])
-    if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
-    else throw("invalid Nat literal prerequisites")
-  fun fast()
-    match a.nat-ctors
-      Just((z,k)) -> NatLit(i,z,k)
-      Nothing -> by-rule()
-  implementation(by-rule,fast)
+  with known { a.nat-ctors.map(fn((z,k)){NatLit(i,z,k)}) }
+  val n = builtin(a,["Nat"])
+  val z = builtin(a,["Nat","zero"])
+  val k = builtin(a,["Nat","succ"])
+  if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
+  else throw("invalid Nat literal prerequisites")
 
 fun read-expr(a : archive, tag : string, j : json)
   fun child(k){ expr-at(a,j.member(k)) }
@@ -185,32 +179,42 @@ fun add-declaration(a : archive, tag : string, j : json)
     hints -> Definition(hints.member("regular").nat)
    else Ordinary
   val d = Decl(params,ty,body,reduction)
-  // Earlier declarations stay in scope. Reuse a theorem judgment only for
-  // the identical export DAG nodes in exactly the same universe context.
-  fun previously-checked()
-    match (a.previous,rhs)
-      (Just(Checked-theorem(ps,t,e)),Just(proof)) ->
-        unsafe-ptr-eq(t,ty) && unsafe-ptr-eq(e,proof) && same-list(ps,params)
-      _ -> False
   val theorem = tag=="thm"
-  val checked = if theorem && shortcut(previously-checked) then a.environment.put(n.symbol,d)
-                else declare(a.environment,n.symbol,d,rhs,theorem)
-  val previous = if theorem then implementation(fn(){Nothing},fn(){rhs.map(fn(e){Checked-theorem(params,ty,e)})})
-                 else a.previous
-  fun accelerated-decl()
-    match n.label.split(".")
-      ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
-        // Certification is optional. A well-typed definition can occur before
-        // the standard prerequisites or use another implementation entirely.
-        val candidate = try
-          if builtin(a,["Nat",op])!=n.symbol then d else
-            certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
-        match candidate
-          Ok(fast) -> a.environment.put(n.symbol,fast)
-          Error(_) -> checked
-      _ -> checked
-  val g = implementation(fn(){checked},accelerated-decl)
-  a.copy(environment=g,previous=previous,count=a.count+1)
+  val key = if theorem then Just(Checked-theorem(params,j.member("type").nat,j.member("value").nat)) else Nothing
+  fun admit()
+    with known { reuse-theorem(a,key,n.symbol,d) }
+    declare(a.environment,n.symbol,d,rhs,theorem)
+  val checked = admit()
+  val next = a.copy(environment=checked,count=a.count+1)
+  with implementation { remember-declaration(a,next,n,tag,d,key) }
+  next
+
+fun remember-declaration(a : archive, next : archive, n : name-ref, tag : string, d : decl, key : maybe<checked-theorem>)
+  val g = certify-arithmetic(a,n,tag,d,next.environment)
+  val previous = match key
+    Nothing -> a.previous
+    Just(_) -> key
+  next.copy(environment=g,previous=previous)
+
+// Expression IDs are validated by expr-at and are unique in one archive.
+fun reuse-theorem(a : archive, key : maybe<checked-theorem>, n : int, d : decl) : <div,exn> maybe<globals>
+  match (a.previous,key)
+    (Just(prev),Just(next)) | prev.type-id==next.type-id && prev.proof-id==next.proof-id ->
+      if same-list(prev.params,next.params) then Just(a.environment.put(n,d)) else Nothing
+    _ -> Nothing
+
+fun certify-arithmetic(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
+  match n.label.split(".")
+    ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
+      // Certification is optional. A well-typed definition can occur before
+      // the standard prerequisites or use another implementation entirely.
+      val candidate = try
+        if builtin(a,["Nat",op])!=n.symbol then d else
+          certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
+      match candidate
+        Ok(fast) -> a.environment.put(n.symbol,fast)
+        Error(_) -> checked
+    _ -> checked
 
 fun flag(j : json)
   match j
@@ -296,11 +300,14 @@ pub fun record(a : archive, row : json) : <div,exn,search> archive
         "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
         "ie" ->
           val e = read-expr(a,tag,j)
-          // An export only extends the environment. Once a literal has passed
-          // the family check, later literals use the same two constructors.
-          val ctors = match (a.nat-ctors,e)
-            (Nothing,NatLit(_,z,s)) -> implementation(fn(){Nothing},fn(){Just((z,s))})
-            _ -> a.nat-ctors
-          a.copy(expressions=a.expressions.put(k.nat,e),nat-ctors=ctors)
+          val next = a.copy(expressions=a.expressions.put(k.nat,e))
+          with implementation { remember-numeral(next,e) }
+          next
         _ -> throw("unknown record tag " ++ index)
     _ -> throw("invalid export record")
+
+// The archive only grows, so a checked pair of constructors remains valid.
+fun remember-numeral(a : archive, e : expr) : archive
+  match (a.nat-ctors,e)
+    (Nothing,NatLit(_,z,s)) -> a.copy(nat-ctors=Just((z,s)))
+    _ -> a

@@ -1,7 +1,5 @@
 module strategy
 
-import std/core/unsafe
-
 pub type unfolding
   By-height
   Projection-first
@@ -23,20 +21,27 @@ pub fun interpret(p : plan, action : () -> <search|e> a) : e a
     fun checkpoint() ()
   action()
 
-// Both alternatives are thunks. A handler selects one before it runs.
-pub inline fun implementation(by-rule : () -> <search|e> a, fast : () -> <search|e> a) : <search|e> a
+// In "with implementation { fast }", Koka passes the following rule as the
+// last, delayed argument. Direct interprets only that rule.
+pub inline fun implementation(fast : () -> <search|e> a, rule : () -> <search|e> a) : <search|e> a
   match current-plan
-    Direct -> by-rule()
+    Direct -> rule()
     Guided(_) -> fast()
 
-pub inline fun shortcut(test : () -> <search|e> bool) : <search|e> bool
-  implementation(fn(){False},test)
+pub inline fun known(candidate : () -> <search|e> maybe<a>, rule : () -> <search|e> a) : <search|e> a
+  with implementation
+    match candidate()
+      Just(answer) -> answer
+      Nothing -> rule()
+  rule()
 
-pub inline fun shared(x : a, y : a) : search bool
-  shortcut{unsafe-ptr-eq(x,y)}
+pub inline fun proven(test : () -> <search|e> bool, rule : () -> <search|e> bool) : <search|e> bool
+  with implementation { test() || rule() }
+  rule()
 
-pub fun shallow(test : int -> <search|e> bool) : <search|e> bool
-  shortcut{test(8)}
+pub inline fun first-step(candidate : () -> <search|e> maybe<a>, rule : () -> <search|e> maybe<a>) : <search|e> maybe<a>
+  with known { candidate().map(Just) }
+  rule()
 
 // Ask for ranks only when the active order uses them.
 fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
@@ -75,7 +80,8 @@ fun attempt(order : unfolding, budget : int, action : () -> <div,exn,search> a) 
 // Bound an optional proof independently of the enclosing comparison. A miss
 // or a cutoff leaves the original judgment to the ordinary kernel rules.
 pub fun probe(budget : int, test : () -> <div,exn,search> bool) : <div,exn,search> bool
-  shortcut(fn(){attempt(Left-first,budget,test).default(False)})
+  with implementation { attempt(Left-first,budget,test).default(False) }
+  False
 
 // A completed negative judgment is final too. Only a cutoff schedules a retry.
 pub fun conversion(action : () -> <div,exn,search> bool) : <div,exn,search> bool
