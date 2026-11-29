@@ -15,3 +15,5 @@ Implement kernel shortcuts in `src/shortcuts.kk`. At the point of use, write `wi
 - `with implementation` supplies a complete alternative that preserves the judgment for every input covered by the rule.
 
 Check new shortcuts against `Direct` on small terminating examples, including a near miss. Both modes must agree on acceptance and rejection. Exhausting a search budget may trigger fallback or retry and must never determine a judgment.
+
+Prefer optimizations that simplify shared work across inputs. When only one benchmark benefits, favor the clearer rule over adding a special case to meet a timing target.
