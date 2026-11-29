@@ -85,12 +85,22 @@ fun natural-power(base : int, n : int) : div int
     val square = half*half
     if n.is-even then square else base*square
 
-fun native-arithmetic(normalize : value -> <div,exn,search> value, op : string, z : int, k : int, yes : int, no : int,
+fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, op : string, z : int, k : int, yes : int, no : int,
                       args : list<suspension>) : <div,exn,search> maybe<value>
   match args
+    [x,y] | op=="add" ->
+      match as-natural(normalize,y.force,z,k)
+        Nothing -> Nothing
+        Just(0) -> Just(x.force)
+        Just(j) ->
+          val v = normalize(x.force)
+          match v
+            Natural(i,a,b) | a==z && b==k -> Just(Natural(i+j,z,k))
+            Global(a,[]) | a==z -> Just(Natural(j,z,k))
+            Successors(i,a,b,base,_) | a==z && b==k -> Just(Successors(i+j,z,k,base,name))
+            _ -> Just(Successors(j,z,k,memo(v),name))
     [x,y] -> match (as-natural(normalize,x.force,z,k),as-natural(normalize,y.force,z,k))
       (Just(i),Just(j)) -> match op
-        "add" -> Just(Natural(i+j,z,k))
         "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
         "shiftRight" -> Just(Natural(shift-right(i,j),z,k))
         "gcd" -> Just(Natural(gcd-of(i,j),z,k))
@@ -129,16 +139,17 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
     val w = normalize(x)
     match w
       Natural(i,c,d) | c==z && d==k -> Just(i+acc)
+      Successors(i,c,d,base,_) | c==z && d==k -> go(base.force,acc+i)
       Global(c,[]) | c==z -> Just(acc)
       Applied(Global(c,[]),a) | c==k -> go(a.force,acc+1)
       _ -> Nothing
   go(v,0)
 
-pub fun head-step(d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
       Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
-    Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,op,z,k,yes,no,args)
+    Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
     _ -> Nothing
 
@@ -148,6 +159,7 @@ pub fun in-whnf(v : value) : maybe<value>
     Product(_,_) -> Just(v)
     Lambda(_,_) -> Just(v)
     Natural(_,_,_) -> Just(v)
+    Successors(_,_,_,_,_) -> Just(v)
     Local(_,_) -> Just(v)
     _ -> Nothing
 
@@ -411,6 +423,21 @@ fun literal-chain(l : value, r : value) : <div,exn,search> bool
     (Natural(n,z,k),Applied(Global(c,[]),x)) | c==k && n>0 -> walk(n - 1,z,k,x.force)
     (Applied(Global(c,[]),x),Natural(n,z,k)) | c==k && n>0 -> walk(n - 1,z,k,x.force)
     _ -> False
+
+// Cancel a common constructor prefix before comparing the remaining
+// arguments. This preserves the Nat judgment by constructor injectivity.
+pub fun cancel-successors(l : value, r : value) : <div,exn,search> maybe<(value,value)>
+  fun rest(n : int, z : int, k : int, b : suspension, add : int)
+    if n==0 then b.force else Successors(n,z,k,b,add)
+  match (l,r)
+    (Successors(i,z,k,a,add),Successors(j,w,h,b,add-right)) | z==w && k==h ->
+      val shared = min(i,j)
+      Just((rest(i - shared,z,k,a,add),rest(j - shared,w,h,b,add-right)))
+    (Successors(i,z,k,a,_),Natural(j,w,h)) | z==w && k==h && i<=j ->
+      Just((a.force,Natural(j - i,w,h)))
+    (Natural(i,z,k),Successors(j,w,h,b,_)) | z==w && k==h && j<=i ->
+      Just((Natural(i - j,z,k),b.force))
+    _ -> Nothing
 
 pub fun values-agree(l : value, r : value, depth : int) : <div,exn,search> bool
   shallow-match(l,r,depth) || literal-chain(l,r)

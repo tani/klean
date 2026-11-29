@@ -112,6 +112,52 @@ with tempfile.TemporaryDirectory() as tmp:
         for theory in (False, True):
             check(small, accepted, theory=theory)
 
+    # Compare an open addition with a constructor chain and with another
+    # addition of the same offset. Both forms must reject an off-by-one proof.
+    base = [json.loads(line) for line in source.replace(f'"{huge}"', '"3"')
+            .replace(f'"{2*huge}"', '"6"').splitlines()]
+    names = {(r["str"]["pre"], r["str"]["str"]): r["in"] for r in base if "str" in r}
+    nat_name, eq_name = names[0, "Nat"], names[0, "Eq"]
+    one = next(r["il"] for r in base if r.get("succ") == 0 and "il" in r)
+    name = max(r["in"] for r in base if "in" in r) + 1
+    first_expr = max(r["ie"] for r in base if "ie" in r) + 1
+    for use_addition in (False, True):
+        for count in (4, 5):
+            rows = [*base, {"in": name, "str": {"pre": 0, "str": "offset_agrees"}}]
+            start = len(rows)
+
+            def term(tag, value):
+                index = first_expr + len(rows) - start
+                rows.append({"ie": index, tag: value})
+                return index
+
+            def const(symbol, levels=()):
+                return term("const", {"name": symbol, "us": list(levels)})
+
+            def app(fn, arg):
+                return term("app", {"fn": fn, "arg": arg})
+
+            nat = const(nat_name)
+            add = const(names[nat_name, "add"])
+            succ = const(names[nat_name, "succ"])
+            x = term("bvar", 0)
+            lhs = app(app(add, app(app(add, x), term("natVal", "2"))), term("natVal", "3"))
+            rhs = x
+            if use_addition:
+                rhs = app(app(add, x), term("natVal", str(count)))
+            else:
+                for _ in range(count):
+                    rhs = app(succ, rhs)
+            eq = app(app(app(const(eq_name, (one,)), nat), lhs), rhs)
+            refl = app(app(const(names[eq_name, "refl"], (one,)), nat), rhs)
+            binder = {"name": 0, "binderInfo": "default", "type": nat}
+            ty = term("forallE", dict(binder, body=eq))
+            value = term("lam", dict(binder, body=refl))
+            rows.append({"thm": {"name": name, "levelParams": [], "type": ty, "value": value}})
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            for theory in (False, True):
+                check(path, count == 5, theory=theory)
+
     # Reusing checked DAG nodes still requires the original universe binders
     # and a fresh declaration name.
     rows = []

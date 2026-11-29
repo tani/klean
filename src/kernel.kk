@@ -18,7 +18,7 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
       val d = g.fetch(n)
       fun applied(f,xs){ xs.foldl(f,fn(y,x){apply-value(y,x)}) }
       fun delta(){ d.definition.map(fn(body){ applied(evaluate(body,[],instance-of(d,us)),args) }) }
-      with first-step { head-step(d,args,fn(x){whnf(g,x,depth)}) }
+      with first-step { head-step(n,d,args,fn(x){whnf(g,x,depth)}) }
       match d.role
         Quotient-elim(ctor,idx) -> match args[idx]
           Nothing -> Nothing
@@ -96,6 +96,7 @@ fun product-of(g : globals, v : value, depth : int) : <div,exn,search> (value,cl
 fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
   match v
     Natural(_,z,_) -> neutral-type(g,Global(z,[]),depth)
+    Successors(_,z,_,_,_) -> neutral-type(g,Global(z,[]),depth)
     Projected(n,i,r) -> projection-type(g,n,i,r,neutral-type(g,r,depth),depth,False)
     Local(_,a) -> a
     Global(n,us) ->
@@ -151,6 +152,8 @@ fun peel(i : int,z : int,k : int)
 
 fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   match (l,r)
+    (Successors(n,z,k,base,add),_) -> identical-head(g,Applied(Global(k,[]),successor-argument(n,z,k,base,add)),r,depth)
+    (_,Successors(n,z,k,base,add)) -> identical-head(g,l,Applied(Global(k,[]),successor-argument(n,z,k,base,add)),depth)
     (Natural(i,z,k),Natural(j,w,h)) -> z==w && k==h && i==j
     (Natural(i,z,k),_) -> identical-head(g,peel(i,z,k),r,depth)
     (_,Natural(i,z,k)) -> identical-head(g,l,peel(i,z,k),depth)
@@ -208,6 +211,9 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
 
 fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   checkpoint()
+  with known {
+    cancel-successors(l,r).map(fn((x,y)){convert(g,x,y,depth)})
+  }
   with proven { values-agree(l,r,depth) }
   if identical-head(g,l,r,depth) then return True
   match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
@@ -290,6 +296,7 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value
 fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
   match v
     Natural(i,z,k) -> NatLit(i,z,k)
+    Successors(n,z,k,base,add) -> App(App(Const(add,[]),quote(g,base.force,depth)),NatLit(n,z,k))
     Projected(n,i,r) -> Proj(n,i,quote(g,r,depth))
     Local(i,_) -> Bound(depth - i - 1)
     Global(n,us) -> Const(n,us)
@@ -338,6 +345,7 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> s
     VSort(_) -> "Sort"
     Local(i,_) -> "#" ++ i.show
     Natural(n,_,_) -> n.show
+    Successors(n,_,_,base,_) -> "succ^" ++ n.show ++ "(" ++ describe(g,base.force,fuel - 1,depth) ++ ")"
     Global(n,_) -> "@" ++ n.show
     Applied(f,x) -> "(" ++ describe(g,f,fuel - 1,depth) ++ " " ++ describe(g,x.force,fuel - 1,depth) ++ ")"
     Product(a,b) -> "(Pi " ++ describe(g,a.force,fuel - 1,depth) ++ " " ++ describe(g,open-body(b,memo(Local(depth,a.force))),fuel - 1,depth+1) ++ ")"

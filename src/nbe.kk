@@ -8,6 +8,7 @@ pub alias substitution = list<(int,level)>
 
 pub type value
   Natural(number : int, zero : int, successor : int)
+  Successors(count : int, zero : int, successor : int, base : delayed<<div,exn,search>,value>, addition : int)
   Projected(owner : int, field : int, record : value)
   VSort(u : level)
   Local(depth : int, annotation : value)
@@ -60,8 +61,12 @@ pub fun apply-value(f : value, x : suspension) : <div,exn,search> value
     Lambda(_,b) -> open-body(b,x)
     _ -> Applied(f,x)
 
+pub fun successor-argument(n : int, z : int, k : int, base : suspension, add : int) : suspension
+  if n==1 then base else memo(Successors(n - 1,z,k,base,add))
+
 pub fun spine(v : value, args : list<suspension> = [])
   match v
     Applied(f,x) -> spine(f,Cons(x,args))
+    Successors(n,z,k,base,add) -> (Global(k,[]),Cons(successor-argument(n,z,k,base,add),args))
     Natural(i,z,k) -> if i==0 then (Global(z,[]),args) else (Global(k,[]),Cons(memo(Natural(i - 1,z,k)),args))
     _ -> (v,args)
