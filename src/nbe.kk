@@ -27,22 +27,24 @@ pub fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
   d.params.zip(us)
 
+fun local-at(^env : list<suspension>, i : int, original : int) : <div,exn> suspension
+  match env
+    Cons(x,_) | i==0 -> x
+    Cons(_,tail) | i>0 -> local-at(tail,i - 1,original)
+    _ -> throw("unbound variable " ++ original.show)
+
 // Passing a variable preserves its original suspension. Wrapping it in a new
 // delayed lookup at every beta step creates a chain of redundant thunks.
 pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> suspension
   match e
-    Bound(i) -> match env[i]
-      Just(x) -> x
-      Nothing -> throw("unbound variable " ++ i.show)
+    Bound(i) -> local-at(env,i,i)
     _ -> delay{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> value
   match e
     NatLit(i,z,k) -> Natural(i,z,k)
     Proj(n,i,r) -> Projected(n,i,evaluate(r,env,s))
-    Bound(i) -> match env[i]
-      Just(x) -> x.force
-      Nothing -> throw("unbound variable " ++ i.show)
+    Bound(i) -> local-at(env,i,i).force
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
     App(f,x,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))

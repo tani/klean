@@ -9,12 +9,16 @@ pub type level
   Max(left : level, right : level)
   Imax(left : level, right : level)
 
+fun find-parameter(^subst : list<(int,level)>, n : int) : exn level
+  match subst
+    Cons((name,u),_) | name==n -> u
+    Cons(_,rest) -> find-parameter(rest,n)
+    Nil -> throw("unbound universe parameter " ++ n.show)
+
 pub fun instantiate(u : level, subst : list<(int,level)>) : exn level
   match u
     Zero -> Zero
-    Param(n) -> match subst.lookup(fn(k){ k == n })
-      Just(v) -> v
-      Nothing -> throw("unbound universe parameter " ++ n.show)
+    Param(n) -> find-parameter(subst,n)
     Succ(v) -> Succ(instantiate(v,subst))
     Max(a,b) -> Max(instantiate(a,subst),instantiate(b,subst))
     Imax(a,b) -> Imax(instantiate(a,subst),instantiate(b,subst))
