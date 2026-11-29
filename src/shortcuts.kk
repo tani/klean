@@ -62,17 +62,17 @@ fun literal-fold(normalize : value -> <div,exn,search> value, preamble : int, in
     ([zero,succ],[_,base,step,major]) | preamble==3 && indices==0 && zero.fields==0 && succ.fields==1 ->
       val z = zero.constructor
       val k = succ.constructor
-      val count = match major.force
+      val count = match major.force-value
         Natural(n,c,d) | c==z && d==k -> n
-        Applied(Global(c,[]),x) | c==k -> match x.force
+        Applied(Global(c,[]),x) | c==k -> match x.force-value
           Natural(n,a,b) | a==z && b==k -> n+1
           _ -> return Nothing
         _ -> return Nothing
-      if count==0 then return Just(base.force)
-      match step.force
+      if count==0 then return Just(base.force-value)
+      match step.force-value
         Lambda(_,cl) -> match cl.term
           Lam(_,App(Const(c,[]),Bound(0),_)) | c==k ->
-            as-natural(normalize,base.force,z,k).map(fn(b){Natural(b+count,z,k)})
+            as-natural(normalize,base.force-value,z,k).map(fn(b){Natural(b+count,z,k)})
           _ -> Nothing
         _ -> Nothing
     _ -> Nothing
@@ -89,11 +89,11 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
                       args : list<suspension>) : <div,exn,search> maybe<value>
   match args
     [x,y] | op=="add" ->
-      match as-natural(normalize,y.force,z,k)
+      match as-natural(normalize,y.force-value,z,k)
         Nothing -> Nothing
-        Just(0) -> Just(x.force)
+        Just(0) -> Just(x.force-value)
         Just(j) ->
-          val v = normalize(x.force)
+          val v = normalize(x.force-value)
           match v
             Natural(i,a,b) | a==z && b==k -> Just(Natural(i+j,z,k))
             Global(a,[]) | a==z -> Just(Natural(j,z,k))
@@ -101,8 +101,8 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
             _ -> Just(Successors(j,z,k,memo(v),name))
     // Both certified comparisons recurse on the predecessors together.
     [x,y] | op=="ble" || op=="beq" ->
-      val l = normalize(x.force)
-      val r = normalize(y.force)
+      val l = normalize(x.force-value)
+      val r = normalize(y.force-value)
       match cancel-successors(l,r)
         Just((a,b)) -> Just(Applied(Applied(Global(name,[]),memo(a)),memo(b)))
         Nothing -> match (as-natural(normalize,l,z,k),as-natural(normalize,r,z,k))
@@ -110,7 +110,7 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
             val result = if op=="ble" then i<=j else i==j
             Just(Global(if result then yes else no,[]))
           _ -> Nothing
-    [x,y] -> match (as-natural(normalize,x.force,z,k),as-natural(normalize,y.force,z,k))
+    [x,y] -> match (as-natural(normalize,x.force-value,z,k),as-natural(normalize,y.force-value,z,k))
       (Just(i),Just(j)) -> match op
         "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
         "shiftRight" -> Just(Natural(shift-right(i,j),z,k))
@@ -148,9 +148,9 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
     val w = normalize(x)
     match w
       Natural(i,c,d) | c==z && d==k -> Just(i+acc)
-      Successors(i,c,d,base,_) | c==z && d==k -> go(base.force,acc+i)
+      Successors(i,c,d,base,_) | c==z && d==k -> go(base.force-value,acc+i)
       Global(c,[]) | c==z -> Just(acc)
-      Applied(Global(c,[]),a) | c==k -> go(a.force,acc+1)
+      Applied(Global(c,[]),a) | c==k -> go(a.force-value,acc+1)
       _ -> Nothing
   go(v,0)
 
@@ -177,7 +177,7 @@ pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : li
   fun at(t : expr, remaining : int) : <div,exn,search> maybe<value>
     match t
       Pi(Bound(j),_) | remaining==0 && j>=field && j<field+p ->
-        args[p+field - 1 - j].map(fn(x){x.force})
+        args[p+field - 1 - j].map(fn(x){x.force-value})
       Pi(_,b) | remaining>0 -> at(b,remaining - 1)
       _ -> Nothing
   at(g.fetch(ctor).signature,p+field)
@@ -208,9 +208,9 @@ fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,
   val rest = budget - 1
   fun matched(ok){ if ok then rest else -1 }
   fun binder(a : suspension, b : closure, c : suspension, e : closure)
-    val n = matching-budget(a.force,c.force,depth,rest)
+    val n = matching-budget(a.force-value,c.force-value,depth,rest)
     if n<=0 then -1 else
-      val x = memo(Local(depth,a.force))
+      val x = memo(Local(depth,a.force-value))
       matching-budget(open-body(b,x),open-body(e,x),depth+1,n)
   match (l,r)
     (Local(i,_),Local(j,_)) -> matched(i==j)
@@ -220,7 +220,7 @@ fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,
     (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> matching-budget(x,y,depth,rest)
     (Applied(f,x),Applied(h,y)) ->
       val n = matching-budget(f,h,depth,rest)
-      if n<=0 then -1 else matching-budget(x.force,y.force,depth,n)
+      if n<=0 then -1 else matching-budget(x.force-value,y.force-value,depth,n)
     (Lambda(a,b),Lambda(c,e)) -> binder(a,b,c,e)
     (Product(a,b),Product(c,e)) -> binder(a,b,c,e)
     _ -> -1
@@ -305,8 +305,8 @@ fun iter-value(g : globals, v : value) : <div,exn,search> iteration
   checkpoint()
   match v
     Global(n,us) -> iter-global(g,n,us)
-    Applied(f,x) -> repeat-apply(g,1,iter-value(g,f),delay{iter-value(g,x.force)})
-    Lambda(_,b) -> iter-lambda(b.term,b.locals.map(fn(x){delay{iter-value(g,x.force)}}),b.universes)
+    Applied(f,x) -> repeat-apply(g,1,iter-value(g,f),delay{iter-value(g,x.force-value)})
+    Lambda(_,b) -> iter-lambda(b.term,b.locals.map(fn(x){delay{iter-value(g,x.force-value)}}),b.universes)
     Local(_,_) -> Atom(v)
     _ -> Unknown
 
@@ -360,7 +360,7 @@ fun rebuilt-record(g : globals, record : value, copy : value) : <div,exn,search>
                 fun walk(xs : list<suspension>, i : int) : <div,exn,search> bool
                   match xs
                     Nil -> True
-                    Cons(x,rest) -> fields-match(Projected(owner,i,r),x.force) && walk(rest,i+1)
+                    Cons(x,rest) -> fields-match(Projected(owner,i,r),x.force-value) && walk(rest,i+1)
                 walk(args.drop(p),0)
               _ -> False
             _ -> False
@@ -424,28 +424,28 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
 fun literal-chain(l : value, r : value) : <div,exn,search> bool
   fun walk(n : int, z : int, k : int, v : value) : <div,exn,search> bool
     match v
-      Applied(Global(c,[]),x) | c==k && n>0 -> walk(n - 1,z,k,x.force)
+      Applied(Global(c,[]),x) | c==k && n>0 -> walk(n - 1,z,k,x.force-value)
       Global(c,[]) -> c==z && n==0
       Natural(i,a,b) -> z==a && k==b && n==i
       _ -> False
   match (l,r)
-    (Natural(n,z,k),Applied(Global(c,[]),x)) | c==k && n>0 -> walk(n - 1,z,k,x.force)
-    (Applied(Global(c,[]),x),Natural(n,z,k)) | c==k && n>0 -> walk(n - 1,z,k,x.force)
+    (Natural(n,z,k),Applied(Global(c,[]),x)) | c==k && n>0 -> walk(n - 1,z,k,x.force-value)
+    (Applied(Global(c,[]),x),Natural(n,z,k)) | c==k && n>0 -> walk(n - 1,z,k,x.force-value)
     _ -> False
 
 // Cancel a common constructor prefix before comparing the remaining
 // arguments. This preserves the Nat judgment by constructor injectivity.
 pub fun cancel-successors(l : value, r : value) : <div,exn,search> maybe<(value,value)>
   fun rest(n : int, z : int, k : int, b : suspension, add : int)
-    if n==0 then b.force else Successors(n,z,k,b,add)
+    if n==0 then b.force-value else Successors(n,z,k,b,add)
   match (l,r)
     (Successors(i,z,k,a,add),Successors(j,w,h,b,add-right)) | z==w && k==h ->
       val shared = min(i,j)
       Just((rest(i - shared,z,k,a,add),rest(j - shared,w,h,b,add-right)))
     (Successors(i,z,k,a,_),Natural(j,w,h)) | z==w && k==h && i<=j ->
-      Just((a.force,Natural(j - i,w,h)))
+      Just((a.force-value,Natural(j - i,w,h)))
     (Natural(i,z,k),Successors(j,w,h,b,_)) | z==w && k==h && j<=i ->
-      Just((Natural(i - j,z,k),b.force))
+      Just((Natural(i - j,z,k),b.force-value))
     _ -> Nothing
 
 pub fun values-agree(l : value, r : value, depth : int) : <div,exn,search> bool

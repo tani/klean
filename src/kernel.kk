@@ -23,9 +23,9 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
         Quotient-elim(ctor,idx) -> match args[idx]
           Nothing -> Nothing
           Just(major) ->
-            val (c,xs) = spine(whnf(g,major.force,depth))
+            val (c,xs) = spine(whnf(g,major.force-value,depth))
             match (c,xs,args[3])
-              (Global(cname,_),[_,_,rep],Just(f)) | cname==ctor -> Just(applied(f.force,Cons(rep,args.drop(idx+1))))
+              (Global(cname,_),[_,_,rep],Just(f)) | cname==ctor -> Just(applied(f.force-value,Cons(rep,args.drop(idx+1))))
               _ -> Nothing
         Eliminator(preamble,indices,rules,k,structure) ->
           match args[preamble+indices]
@@ -43,12 +43,12 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
                   val (_,xs) = spine(whnf(g,neutral-type(g,ctor,depth),depth))
                   val left = xs.drop(parameters)
                   val right = args.drop(preamble).take(indices)
-                  if left.length==right.length && left.zip(right).all(fn((x,y)){convert(g,x.force,y.force,depth)}) then Just(rule) else Nothing
+                  if left.length==right.length && left.zip(right).all(fn((x,y)){convert(g,x.force-value,y.force-value,depth)}) then Just(rule) else Nothing
                 _ -> Nothing
               match candidate
                 Just(rule) -> reduce(rule,[])
                 Nothing ->
-                  val vmajor = whnf(g,major.force,depth)
+                  val vmajor = whnf(g,major.force-value,depth)
                   val (c,cargs) = spine(vmajor)
                   val hit = match c
                     Global(ctor,_) -> rules.find(fn(r){r.constructor==ctor})
@@ -71,7 +71,7 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
       val (head,fields) = spine(whnf(g,r,depth))
       match (g.fetch(n).role,head)
         (Family(p,[ctor],0),Global(c,_)) | c==ctor ->
-          fields[p+i].map(fn(x){ args.foldl(x.force,fn(f,y){apply-value(f,y)}) })
+          fields[p+i].map(fn(x){ args.foldl(x.force-value,fn(f,y){apply-value(f,y)}) })
         _ -> Nothing
     _ -> Nothing
 
@@ -88,7 +88,7 @@ fun sort-of(g : globals, v : value, depth : int) : <div,exn,search> level
 
 fun product-of(g : globals, v : value, depth : int) : <div,exn,search> (value,closure)
   match whnf(g,v,depth)
-    Product(a,b) -> (a.force,b)
+    Product(a,b) -> (a.force-value,b)
     _ -> throw("expected a dependent function type")
 
 // Neutrals retain enough information to recover the domain of each argument.
@@ -141,7 +141,7 @@ fun is-proposition(g : globals, a : value, depth : int) : <div,exn,search> bool
   with known { proposition-sort(g,a) }
   match a
     VSort(_) -> False
-    Product(dom,b) -> is-proposition(g,open-body(b,memo(Local(depth,dom.force))),depth+1)
+    Product(dom,b) -> is-proposition(g,open-body(b,memo(Local(depth,dom.force-value))),depth+1)
     Lambda(_,_) -> False
     _ -> match whnf(g,neutral-type(g,a,depth),depth)
       VSort(u) -> equivalent(u,Zero)
@@ -168,22 +168,22 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,se
       val (dom,_) = product-of(g,neutral-type(g,f,depth),depth)
       same-at(g,dom,x,y,depth)
     (Product(a,b),Product(c,d)) ->
-      val x = memo(Local(depth,a.force))
-      convert(g,a.force,c.force,depth) && convert(g,open-body(b,x),open-body(d,x),depth+1)
+      val x = memo(Local(depth,a.force-value))
+      convert(g,a.force-value,c.force-value,depth) && convert(g,open-body(b,x),open-body(d,x),depth+1)
     (Lambda(a,b),Lambda(_,d)) ->
-      val x = memo(Local(depth,a.force))
+      val x = memo(Local(depth,a.force-value))
       convert(g,open-body(b,x),open-body(d,x),depth+1)
     _ -> False
 
 fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
   if is-proposition(g,ty,depth) then return True
-  with proven { arguments-agree(g,x.force,y.force) }
-  if convert(g,x.force,y.force,depth) then True else
+  with proven { arguments-agree(g,x.force-value,y.force-value) }
+  if convert(g,x.force-value,y.force-value,depth) then True else
     val reduced = whnf(g,ty,depth)
     match reduced
       Product(dom,cod) ->
-        val fresh = memo(Local(depth,dom.force))
-        return same-at(g,open-body(cod,fresh),delay{apply-value(x.force,fresh)},delay{apply-value(y.force,fresh)},depth+1)
+        val fresh = memo(Local(depth,dom.force-value))
+        return same-at(g,open-body(cod,fresh),delay{apply-value(x.force-value,fresh)},delay{apply-value(y.force-value,fresh)},depth+1)
       _ -> ()
     val (h,params) = spine(reduced)
     match h
@@ -199,8 +199,8 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
               fun fields(f : value,i : int) : div value
                 if i==arity then f else fields(Applied(f,memo(Projected(n,i,v))),i+1)
               fields(params.foldl(Global(ctor,us),Applied),0)
-            val l = whnf(g,x.force,depth)
-            val r = whnf(g,y.force,depth)
+            val l = whnf(g,x.force-value,depth)
+            val r = whnf(g,y.force-value,depth)
             if arity==0 then True
             elif is-ctor(l) then identical-head(g,l,expand(r),depth)
             elif is-ctor(r) then identical-head(g,expand(l),r,depth)
@@ -220,10 +220,10 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     Just((x,y)) -> convert(g,x,y,depth)
     Nothing -> match (l,r)
       (Lambda(a,b),_) ->
-        val x = memo(Local(depth,a.force))
+        val x = memo(Local(depth,a.force-value))
         convert(g,open-body(b,x),apply-value(r,x),depth+1)
       (_,Lambda(a,b)) ->
-        val x = memo(Local(depth,a.force))
+        val x = memo(Local(depth,a.force-value))
         convert(g,apply-value(l,x),open-body(b,x),depth+1)
       _ -> False
 
@@ -296,14 +296,14 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value
 fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
   match v
     Natural(i,z,k) -> NatLit(i,z,k)
-    Successors(n,z,k,base,add) -> App(App(Const(add,[]),quote(g,base.force,depth)),NatLit(n,z,k))
+    Successors(n,z,k,base,add) -> App(App(Const(add,[]),quote(g,base.force-value,depth)),NatLit(n,z,k))
     Projected(n,i,r) -> Proj(n,i,quote(g,r,depth))
     Local(i,_) -> Bound(depth - i - 1)
     Global(n,us) -> Const(n,us)
-    Applied(f,x) -> App(quote(g,f,depth),quote(g,x.force,depth))
+    Applied(f,x) -> App(quote(g,f,depth),quote(g,x.force-value,depth))
     VSort(u) -> Sort(u)
-    Lambda(a,b) -> Lam(quote(g,a.force,depth),quote(g,open-body(b,memo(Local(depth,a.force))),depth+1))
-    Product(a,b) -> Pi(quote(g,a.force,depth),quote(g,open-body(b,memo(Local(depth,a.force))),depth+1))
+    Lambda(a,b) -> Lam(quote(g,a.force-value,depth),quote(g,open-body(b,memo(Local(depth,a.force-value))),depth+1))
+    Product(a,b) -> Pi(quote(g,a.force-value,depth),quote(g,open-body(b,memo(Local(depth,a.force-value))),depth+1))
 
 pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn,search> globals
   val s = d.params.map(fn(i){ (i,Param(i)) })
@@ -345,10 +345,10 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> s
     VSort(_) -> "Sort"
     Local(i,_) -> "#" ++ i.show
     Natural(n,_,_) -> n.show
-    Successors(n,_,_,base,_) -> "succ^" ++ n.show ++ "(" ++ describe(g,base.force,fuel - 1,depth) ++ ")"
+    Successors(n,_,_,base,_) -> "succ^" ++ n.show ++ "(" ++ describe(g,base.force-value,fuel - 1,depth) ++ ")"
     Global(n,_) -> "@" ++ n.show
-    Applied(f,x) -> "(" ++ describe(g,f,fuel - 1,depth) ++ " " ++ describe(g,x.force,fuel - 1,depth) ++ ")"
-    Product(a,b) -> "(Pi " ++ describe(g,a.force,fuel - 1,depth) ++ " " ++ describe(g,open-body(b,memo(Local(depth,a.force))),fuel - 1,depth+1) ++ ")"
+    Applied(f,x) -> "(" ++ describe(g,f,fuel - 1,depth) ++ " " ++ describe(g,x.force-value,fuel - 1,depth) ++ ")"
+    Product(a,b) -> "(Pi " ++ describe(g,a.force-value,fuel - 1,depth) ++ " " ++ describe(g,open-body(b,memo(Local(depth,a.force-value))),fuel - 1,depth+1) ++ ")"
     Lambda(_,_) -> "lambda"
     Projected(n,i,r) -> describe(g,r,fuel - 1,depth) ++ "." ++ n.show ++ "[" ++ i.show ++ "]"
 
@@ -360,7 +360,7 @@ pub fun telescope-level(g : globals, d : decl) : <div,exn,search> level
   val s = d.params.map(fn(i){(i,Param(i))})
   fun go(v : value, depth : int) : <div,exn,search> level
     match whnf(g,v,depth)
-      Product(a,b) -> go(open-body(b,memo(Local(depth,a.force))),depth+1)
+      Product(a,b) -> go(open-body(b,memo(Local(depth,a.force-value))),depth+1)
       VSort(u) -> u
       _ -> throw("inductive result must be a sort")
   go(evaluate(d.signature,[],s),0)
