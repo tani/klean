@@ -365,23 +365,68 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
       if n<=0 then -1 else bodies(a,b,e,n)
     _ -> -1
 
-pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
-  matching-budget(l,r,depth,1024)>=0
+val structural-budget = 1024
 
-// Walk the dependent telescope once. After each successful argument comparison
-// the left argument instantiates the domain of the next one.
-pub fun same-spine(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  val Judgments(product-of,neutral-type,identical-head,same-at) = ops
+pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
+  matching-budget(l,r,depth,structural-budget)>=0
+
+// A structural mismatch may leave a proven application prefix. The unchecked
+// suffix includes the first argument for which the structural proof ran out.
+type prefix-check
+  Unchecked
+  Equal-prefix(unchecked : int)
+  Equal-spine(remaining : int)
+
+fun application-prefix(^l : value, ^r : value, depth : int, budget : int, outer : int) : <div,exn,search> prefix-check
+  if budget<=0 then return Unchecked
+  match (l,r)
+    (Applied(f,x),Applied(h,y)) -> match application-prefix(f,h,depth,budget - 1,outer+1)
+      Equal-spine(n) ->
+        val rest = matching-arguments(x,y,depth,n)
+        if rest<0 then Equal-prefix(outer+1) else Equal-spine(rest)
+      proof -> proof
+    _ ->
+      val n = matching-budget(l,r,depth,budget)
+      if n<0 then Unchecked else Equal-spine(n)
+
+noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth : int,
+                               left : list<suspension>, right : list<suspension>, checked : int) : <div,exn,search> bool
+  match (left,right)
+    (Cons(x,xs),Cons(y,ys)) ->
+      val Judgments(product,_,_,same-at) = ops
+      if checked>0 then
+        val body = match ty
+          Product(_,cod) -> cod
+          _ -> product(g,ty,depth).snd
+        arguments-in-spine(ops,g,open-body(body,x),depth,xs,ys,checked - 1)
+      else
+        val (dom,body) = product(g,ty,depth)
+        same-at(g,dom,x,y,depth) && (xs.is-empty || arguments-in-spine(ops,g,open-body(body,x),depth,xs,ys,0))
+    _ -> True
+
+// Each left argument instantiates the domain of the following argument.
+noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
+                            depth : int, unchecked : int) : <div,exn,search> bool
+  val Judgments(_,neutral,identical-head,_) = ops
   val (f,xs) = spine(l)
   val (h,ys) = spine(r)
-  if xs.length != ys.length || !identical-head(g,f,h,depth) then return False
-  fun walk(ty : value, left : list<suspension>, right : list<suspension>) : <div,exn,search> bool
-    match (left,right)
-      (Cons(x,xt),Cons(y,yt)) ->
-        val (dom,cod) = product-of(g,ty,depth)
-        same-at(g,dom,x,y,depth) && (xt.is-empty || walk(open-body(cod,x),xt,yt))
-      _ -> True
-  walk(neutral-type(g,f,depth),xs,ys)
+  val arity = xs.length
+  if arity!=ys.length then return False
+  if unchecked>0 && unchecked<=arity then
+    arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,arity - unchecked)
+  else
+    identical-head(g,f,h,depth) && arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,0)
+
+pub fun same-spine(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  compare-spines(ops,g,l,r,depth,0)
+
+pub noinline fun align-head(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+  match (l,r)
+    (Applied(_,_),Applied(_,_)) -> match application-prefix(l,r,depth,structural-budget,0)
+      Equal-spine(_) -> True
+      Equal-prefix(n) -> compare-spines(ops,g,l,r,depth,n)
+      Unchecked -> same-spine(ops,g,l,r,depth)
+    _ -> values-agree(l,r,depth) || (ops.identical-head)(g,l,r,depth)
 
 // At an already checked unindexed family, its two constructor values
 // have convertible parameters. Only their fields need a new comparison.

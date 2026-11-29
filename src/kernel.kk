@@ -222,8 +222,10 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
   with known {
     cancel-successors(l,r).map(fn((x,y)){convert(g,x,y,depth)})
   }
-  with proven { values-agree(l,r,depth) }
-  if identical-head(g,l,r,depth) then return True
+  fun matches() : <div,exn,search> bool
+    with implementation { align-head(premises(),g,l,r,depth) }
+    identical-head(g,l,r,depth)
+  if matches() then return True
   match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
     Just((x,y)) -> convert(g,x,y,depth)
     Nothing -> match (l,r)
