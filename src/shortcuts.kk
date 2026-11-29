@@ -246,7 +246,7 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
     _ -> -1
 
 pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
-  matching-budget(l,r,depth,256)>=0
+  matching-budget(l,r,depth,1024)>=0
 
 // Walk the dependent telescope once. After each successful argument comparison
 // the left argument instantiates the domain of the next one.
