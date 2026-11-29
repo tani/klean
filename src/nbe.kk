@@ -31,7 +31,9 @@ pub fun instance-of(d : decl, us : list<level>) : exn substitution
 // delayed lookup at every beta step creates a chain of redundant thunks.
 pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> suspension
   match e
-    Bound(i) -> env[i].unjust
+    Bound(i) -> match env[i]
+      Just(x) -> x
+      Nothing -> throw("unbound variable " ++ i.show)
     _ -> delay{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn,search> value
