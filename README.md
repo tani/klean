@@ -21,9 +21,12 @@ lake env .lake/build/bin/lean4export Init > Init.ndjson
 ```
 
 The packaged checker verified all 59,979 declarations in this export,
-counting constructors and recursors individually. The run on AArch64 Linux
-took 29 min 14 s and peaked at 474 MiB of resident memory. To repeat the
-integration test, pass the export as the second argument to `tests/check.py`.
+counting constructors and recursors individually. One release run on AArch64 Linux took 11 min 55.25 s
+and peaked at 341 MiB RSS. On the same 347,772,063-byte file, klean at
+`a82d324` took 21 min 17.66 s. The reference nano-lean at `a9f57bb` took
+4.29 s with `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder`.
+These are end-to-end times for reading and checking the export. To repeat
+the integration test, pass the export as the second argument to `tests/check.py`.
 
 ```sh
 python3 tests/check.py ./result/bin/klean Init.ndjson
@@ -64,6 +67,14 @@ below the annotation. The direct plan skips every candidate.
   the zero and positive cases of each universe parameter. This mode can
   diverge or exhaust resources on large inputs. It is useful for examining
   the rules on small examples.
+
+During guided checking, repeated references to an exported application can
+share its inferred type and delayed NbE value. Cache entries belong to the
+typing context in which the application was checked. Generated expressions
+have no export ID. Conversion can also compare transparent definitions by
+unfolding the higher-ranked head, or both heads at equal rank. A common
+reduct proves equality. If the bounded comparison misses, the ordinary
+conversion rule continues.
 
 The guided handler compares arguments along a dependent telescope in one
 pass. Its bounded `probe` can establish higher-order equality by composing

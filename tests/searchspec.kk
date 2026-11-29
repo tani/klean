@@ -59,7 +59,46 @@ fun records(p : plan) : <div,exn> ()
   if !checked-equivalent(g,[],lhs,copy(0,1)) || checked-equivalent(g,[],lhs,copy(1,0)) then
     throw("invalid record eta comparison")
 
+// Both lambdas contain the same exported application under two distinct
+// binders at the same depth. Its result is P on the left and Q on the right.
+fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
+  with interpret(p)
+  val prop = Sort(Zero)
+  val left = Const(1,[])
+  val right = Const(2,[])
+  fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
+  val g = ax(ax(Empty,1,prop),2,prop)
+  val call = App(Bound(1),Bound(0),42)
+  fun body(t){ Lam(Pi(t,t),Lam(t,call)) }
+  fun arrow(t,r){ Pi(Pi(t,t),Pi(t,r)) }
+  val combine = Pi(arrow(left,left),Pi(arrow(right,if valid then right else left),left))
+  val env = ax(g,3,combine)
+  val e = App(App(Const(3,[]),body(left)),body(right))
+  val _ = declare(env,4,Decl([],left,Just(e),Definition(1)),Just(e))
+  ()
+
+fun transparent-heads(p : plan) : <div,exn> ()
+  with interpret(p)
+  val t = Const(1,[])
+  fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
+  val base = ax(ax(ax(Empty,1,Sort(Succ(Zero))),2,t),3,t)
+  fun constant(g,n,x)
+    val body = Lam(t,Const(x,[]))
+    declare(g,n,Decl([],Pi(t,t),Just(body),Definition(1)),Just(body))
+  val defs = constant(constant(constant(base,4,2),5,2),6,3)
+  val g = declare(defs,7,Decl([],Pi(t,t),Nothing,Ordinary),Just(Lam(t,Const(2,[]))))
+  fun term(f,x){ App(Const(f,[]),Const(x,[])) }
+  fun agrees(f){ checked-equivalent(g,[],term(4,2),term(f,3)) }
+  if !agrees(5) || agrees(6) || agrees(7) then throw("invalid transparent head comparison")
+
 pub fun main()
+  [Direct,Guided(By-height)].foreach fn(p)
+    transparent-heads(p)
+    shared-contexts(p,True)
+    val rejected = try { shared-contexts(p,False) }
+    match rejected
+      Ok(_) -> throw("reused an application under a different binder")
+      Error(_) -> ()
   iterations(Direct)
   iterations(Guided(By-height))
   records(Direct)

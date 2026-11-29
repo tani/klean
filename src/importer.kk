@@ -117,7 +117,7 @@ fun numeral(a : archive, i : int) : <div,exn,search> expr
   if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
   else throw("invalid Nat literal prerequisites")
 
-fun read-expr(a : archive, tag : string, j : json)
+fun read-expr(a : archive, id : int, tag : string, j : json)
   fun child(k){ expr-at(a,j.member(k)) }
   fun binder()
     val _ = name-at(a,j.member("name"))
@@ -143,7 +143,7 @@ fun read-expr(a : archive, tag : string, j : json)
     "sort" -> Sort(level-at(a,j))
     "const" -> Const(name-at(a,j.member("name")).symbol,j.member("us").items.map(fn(i){level-at(a,i)}))
     "proj" -> Proj(name-at(a,j.member("typeName")).symbol,j.member("idx").nat,child("struct"))
-    "app" -> App(child("fn"),child("arg"))
+    "app" -> App(child("fn"),child("arg"),id)
     "forallE" -> { binder(); Pi(child("type"),child("body")) }
     "lam" -> { binder(); Lam(child("type"),child("body")) }
     "letE" ->
@@ -300,7 +300,7 @@ pub fun record(a : archive, row : json) : <div,exn,search> archive
         "in" -> add-name(a,k.nat,tag,j)
         "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
         "ie" ->
-          val e = read-expr(a,tag,j)
+          val e = read-expr(a,k.nat,tag,j)
           val next = a.copy(expressions=a.expressions.put(k.nat,e))
           with implementation { remember-numeral(next,e) }
           next

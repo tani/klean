@@ -12,8 +12,41 @@ pub struct judgments
   neutral-type : (globals,value,int) -> <div,exn,search> value
   identical-head : (globals,value,value,int) -> <div,exn,search> bool
   same-at : (globals,value,suspension,suspension,int) -> <div,exn,search> bool
-  infer : (globals,expr,list<suspension>,list<value>,int,substitution) -> <div,exn,search> value
-  check : (globals,expr,value,list<suspension>,list<value>,int,substitution) -> <div,exn,search> ()
+// An export application ID denotes one immutable syntax node. A fresh handler
+// scopes its inferred type to the globals, universes and local context in use.
+
+struct checked-term
+  ty : value
+  term : suspension
+
+pub effect typing
+  fun lookup-term(id : int) : maybe<checked-term>
+  fun store-term(id : int, entry : checked-term) : ()
+
+pub fun typing-scope(action : () -> <typing,div,exn,search> a) : <div,exn,search> a
+  var entries : table<checked-term> := Empty
+  with handler<typing>
+    fun lookup-term(id) entries.probe(id)
+    fun store-term(id,entry) { entries := entries.put(id,entry) }
+  action()
+
+pub fun shared-type(id : int, term : () -> suspension, rule : () -> <typing,div,exn,search> value) : <typing,div,exn,search> value
+  with implementation
+    if id<0 then return rule()
+    match lookup-term(id)
+      Just(entry) -> entry.ty
+      Nothing ->
+        val ty = rule()
+        store-term(id,Checked-term(ty,term()))
+        ty
+  rule()
+
+fun checked-argument(e : expr, env : list<suspension>, s : substitution) : <typing,div,exn,search> suspension
+  match e
+    App(_,_,id) | id>=0 -> match lookup-term(id)
+      Just(entry) -> entry.term
+      Nothing -> suspend(e,env,s)
+    _ -> suspend(e,env,s)
 
 fun head-of(v : value) : value
   match v
@@ -38,7 +71,7 @@ fun literal-fold(normalize : value -> <div,exn,search> value, preamble : int, in
       if count==0 then return Just(base.force)
       match step.force
         Lambda(_,cl) -> match cl.term
-          Lam(_,App(Const(c,[]),Bound(0))) | c==k ->
+          Lam(_,App(Const(c,[]),Bound(0),_)) | c==k ->
             as-natural(normalize,base.force,z,k).map(fn(b){Natural(b+count,z,k)})
           _ -> Nothing
         _ -> Nothing
@@ -147,24 +180,37 @@ pub fun proposition-sort(g : globals, a : value) : <div,exn,search> maybe<bool>
 
 // A shallow structural comparison avoids computing dependent argument types
 // when two applications already have the same arguments.
-fun same-value(l : value, r : value, fuel : int) : <div,exn,search> bool
-  if fuel<=0 then return False
+// Return the unused node budget on success. Opening both binders with the
+// same fresh neutral compares their bodies without quoting either closure.
+fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,search> int
+  if budget<=0 then return -1
+  val rest = budget - 1
+  fun matched(ok){ if ok then rest else -1 }
+  fun binder(a : suspension, b : closure, c : suspension, e : closure)
+    val n = matching-budget(a.force,c.force,depth,rest)
+    if n<=0 then -1 else
+      val x = memo(Local(depth,a.force))
+      matching-budget(open-body(b,x),open-body(e,x),depth+1,n)
   match (l,r)
-    (Local(a,_),Local(b,_)) -> a==b
-    (Natural(i,z,k),Natural(j,w,h)) -> z==w && k==h && i==j
-    (VSort(a),VSort(b)) -> equivalent(a,b)
-    (Global(a,us),Global(b,vs)) -> a==b && us.length==vs.length && us.zip(vs).all(fn((u,v)){equivalent(u,v)})
-    (Projected(n,i,x),Projected(m,j,y)) -> n==m && i==j && same-value(x,y,fuel - 1)
-    (Applied(f,x),Applied(h,y)) -> same-value(f,h,fuel - 1) && same-value(x.force,y.force,fuel - 1)
-    _ -> False
+    (Local(i,_),Local(j,_)) -> matched(i==j)
+    (Natural(i,z,k),Natural(j,w,h)) -> matched(z==w && k==h && i==j)
+    (VSort(a),VSort(b)) -> matched(same-level(a,b))
+    (Global(a,us),Global(b,vs)) -> matched(a==b && us.length==vs.length && us.zip(vs).all(fn((u,v)){same-level(u,v)}))
+    (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> matching-budget(x,y,depth,rest)
+    (Applied(f,x),Applied(h,y)) ->
+      val n = matching-budget(f,h,depth,rest)
+      if n<=0 then -1 else matching-budget(x.force,y.force,depth,n)
+    (Lambda(a,b),Lambda(c,e)) -> binder(a,b,c,e)
+    (Product(a,b),Product(c,e)) -> binder(a,b,c,e)
+    _ -> -1
 
-pub fun shallow-match(l : value, r : value) : <div,exn,search> bool
-  same-value(l,r,8)
+pub fun shallow-match(l : value, r : value, depth : int) : <div,exn,search> bool
+  matching-budget(l,r,depth,256)>=0
 
 // Walk the dependent telescope once. After each successful argument comparison
 // the left argument instantiates the domain of the next one.
 pub fun same-spine(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  val Judgments(product-of,neutral-type,identical-head,same-at,_,_) = ops
+  val Judgments(product-of,neutral-type,identical-head,same-at) = ops
   val (f,xs) = spine(l)
   val (h,ys) = spine(r)
   if xs.length != ys.length || !identical-head(g,f,h,depth) then return False
@@ -208,11 +254,11 @@ fun iter-lambda(body : expr, env : list<iter-arg>, s : substitution) : <div,exn,
   // λx. f (... (f x)) for a captured f. The indices are relative to x.
   fun count(e : expr, j : int, n : int) : div int
     match e
-      App(Bound(i),rest) | i==j -> count(rest,j,n+1)
+      App(Bound(i),rest,_) | i==j -> count(rest,j,n+1)
       Bound(0) -> n
       _ -> 0
   match body
-    App(Bound(j),rest) | j>0 ->
+    App(Bound(j),rest,_) | j>0 ->
       val n = count(rest,j,1)
       if n>0 then return times(n,env[j - 1].unjust.force)
     _ -> ()
@@ -229,7 +275,7 @@ fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <
   match e
     Bound(i) -> env[i].unjust.force
     Const(n,us) -> iter-global(g,n,us.map(fn(u){instantiate(u,s)}))
-    App(f,x) -> repeat-apply(g,1,iter-eval(g,f,env,s),delay{iter-eval(g,x,env,s)})
+    App(f,x,_) -> repeat-apply(g,1,iter-eval(g,f,env,s),delay{iter-eval(g,x,env,s)})
     Lam(_,body) -> iter-lambda(body,env,s)
     Let(_,x,b) -> iter-eval(g,b,Cons(delay{iter-eval(g,x,env,s)},env),s)
     _ -> Unknown
@@ -246,7 +292,7 @@ fun iter-value(g : globals, v : value) : <div,exn,search> iteration
 fun same-iteration(l : iteration, r : iteration) : <div,exn,search> bool
   checkpoint()
   match (l,r)
-    (Atom(x),Atom(y)) -> same-value(x,y,1)
+    (Atom(x),Atom(y)) -> matching-budget(x,y,0,1)>=0
     (Run(n,f,x),Run(m,h,y)) ->
       if !same-iteration(f,h) then False
       elif n==m then same-iteration(x.force,y.force)
@@ -306,6 +352,43 @@ fun rebuilt-record(g : globals, record : value, copy : value) : <div,exn,search>
 pub fun arguments-agree(g : globals, x : value, y : value) : <div,exn,search> bool
   rebuilt-record(g,x,y) || rebuilt-record(g,y,x) || iterators-agree(g,x,y)
 
+// A bounded lazy delta comparison. Only checked bodies can take a step.
+// Ranks select the side to unfold. At equal rank both sides may erase an
+// argument, so a common reduct can settle equality without comparing it.
+struct delta-step
+  rank : int
+  reduce : () -> <div,exn,search> value
+
+fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
+  match head-of(v)
+    Global(n,us) ->
+      val d = g.fetch(n)
+      match d.definition
+        Just(body) ->
+          fun step(rank)
+            Just(Delta-step(rank,fn(){
+              val (_,args) = spine(v)
+              args.foldl(evaluate(body,[],instance-of(d,us)),apply-value)
+            }))
+          match d.role
+            Definition(rank) -> step(rank)
+            Forward(rank,_) -> step(rank)
+            _ -> Nothing
+        Nothing -> Nothing
+    _ -> Nothing
+
+pub fun meet-definitions(g : globals, l : value, r : value, depth : int, fuel : int = 8) : <div,exn,search> bool
+  if fuel<=0 then return False
+  fun meet(x,y){ shallow-match(x,y,depth) || meet-definitions(g,x,y,depth,fuel - 1) }
+  match (delta-head(g,l),delta-head(g,r))
+    (Just(a),Just(b)) ->
+      val x = if a.rank>=b.rank then (a.reduce)() else l
+      val y = if b.rank>=a.rank then (b.reduce)() else r
+      meet(x,y)
+    (Just(a),Nothing) -> meet((a.reduce)(),r)
+    (Nothing,Just(b)) -> meet(l,(b.reduce)())
+    _ -> False
+
 pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> int
   match head-of(v)
     Global(n,_) -> match g.fetch(n).role
@@ -329,8 +412,8 @@ fun literal-chain(l : value, r : value) : <div,exn,search> bool
     (Applied(Global(c,[]),x),Natural(n,z,k)) | c==k && n>0 -> walk(n - 1,z,k,x.force)
     _ -> False
 
-pub fun values-agree(l : value, r : value) : <div,exn,search> bool
-  shallow-match(l,r) || literal-chain(l,r)
+pub fun values-agree(l : value, r : value, depth : int) : <div,exn,search> bool
+  shallow-match(l,r,depth) || literal-chain(l,r)
 
 // A bounded syntactic witness for common closed domains. Other shapes use
 // the usual argument check. Universe arguments are compared structurally.
@@ -339,25 +422,25 @@ fun same-domain(l : expr, r : expr, fuel : int) : div bool
   match (l,r)
     (Const(n,us),Const(m,vs)) ->
       n==m && us.length==vs.length && us.zip(vs).all(fn((u,v)){same-level(u,v)})
-    (App(f,x),App(h,y)) -> same-domain(f,h,fuel - 1) && same-domain(x,y,fuel - 1)
+    (App(f,x,_),App(h,y,_)) -> same-domain(f,h,fuel - 1) && same-domain(x,y,fuel - 1)
     (NatLit(i,z,k),NatLit(j,a,b)) -> i==j && z==a && k==b
     (Sort(u),Sort(v)) -> same-level(u,v)
     _ -> False
 
 // Read a global's checked telescope in one pass. A monomorphic constant
 // with the very same domain expression already has the required closed type.
-pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<suspension>, types : list<value>,
-                     depth : int, s : substitution) : <div,exn,search> value
-  val Judgments(product-of,_,_,_,infer,check) = ops
+pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<suspension>,
+                          depth : int, s : substitution, infer : expr -> <typing,div,exn,search> value,
+                          check : (expr,value) -> <typing,div,exn,search> ()) : <typing,div,exn,search> value
   fun gather(t : expr, args : list<expr>) : (expr,list<expr>)
     match t
-      App(f,x) -> gather(f,Cons(x,args))
+      App(f,x,_) -> gather(f,Cons(x,args))
       _ -> (t,args)
-  fun apply-type(ty : value, xs : list<expr>) : <div,exn,search> value
+  fun apply-type(ty : value, xs : list<expr>) : <typing,div,exn,search> value
     xs.foldl(ty,fn(t,x){
-      val (domain,body) = product-of(g,t,depth)
-      check(g,x,domain,env,types,depth,s)
-      open-body(body,suspend(x,env,s))
+      val (domain,body) = (ops.product-of)(g,t,depth)
+      check(x,domain)
+      open-body(body,checked-argument(x,env,s))
     })
   val (head,args) = gather(e,[])
   match head
@@ -370,14 +453,14 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
             val arg = g.fetch(c)
             arg.params.is-empty && same-domain(arg.signature,domain,8)
           _ -> False
-      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <div,exn,search> value
+      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,div,exn,search> value
         match (t,xs)
           (Pi(domain,body),Cons(x,rest)) ->
-            if !declared-at(x,domain) then check(g,x,evaluate(domain,bound,subst),env,types,depth,s)
-            walk(body,Cons(suspend(x,env,s),bound),rest)
+            if !declared-at(x,domain) then check(x,evaluate(domain,bound,subst))
+            walk(body,Cons(checked-argument(x,env,s),bound),rest)
           _ -> apply-type(evaluate(t,bound,subst),xs)
       walk(d.signature,[],args)
-    _ -> apply-type(infer(g,head,env,types,depth,s),args)
+    _ -> apply-type(infer(head),args)
 
 pub fun forwarding(g : globals, d : decl) : <div,exn> decl
   fun forward(rank,target)
@@ -386,6 +469,6 @@ pub fun forwarding(g : globals, d : decl) : <div,exn> decl
       _ -> target
     Decl(d.params,d.signature,d.definition,Forward(rank,dest))
   match (d.params,d.role,d.definition)
-    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0))))) -> forward(rank,target)
+    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_)))) -> forward(rank,target)
     (Nil,Definition(rank),Just(Const(target,[]))) -> forward(rank,target)
     _ -> d

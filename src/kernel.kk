@@ -8,7 +8,7 @@ import universe
 import table
 
 fun premises()
-  Judgments(product-of,neutral-type,identical-head,same-at,infer,check)
+  Judgments(product-of,neutral-type,identical-head,same-at)
 
 fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
   checkpoint()
@@ -109,7 +109,7 @@ fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
 fun reads-binder(e : expr, i : int) : bool
   match e
     Bound(j) -> i==j
-    App(f,x) -> reads-binder(f,i) || reads-binder(x,i)
+    App(f,x,_) -> reads-binder(f,i) || reads-binder(x,i)
     Lam(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
     Pi(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
     Let(a,x,b) -> reads-binder(a,i) || reads-binder(x,i) || reads-binder(b,i+1)
@@ -208,7 +208,7 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
 
 fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   checkpoint()
-  with proven { values-agree(l,r) }
+  with proven { values-agree(l,r,depth) }
   if identical-head(g,l,r,depth) then return True
   match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
     Just((x,y)) -> convert(g,x,y,depth)
@@ -222,32 +222,41 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
       _ -> False
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  with proven { shallow-match(l,r) }
+  with proven { shallow-match(l,r,depth) }
+  with proven { meet-definitions(g,l,r,depth) }
   with conversion
   convert(g,l,r,depth)
 
 // Checking a lambda against a known product avoids quoting its inferred
 // codomain, and makes the scope of its fresh neutral explicit.
 fun check(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,search> ()
+  with typing-scope
+  check-here(g,e,expected,env,types,depth,s)
+
+fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,div,exn,search> ()
   match e
     Lam(a,b) ->
       val (dom,cod) = product-of(g,expected,depth)
-      val _ = sort-of(g,infer(g,a,env,types,depth,s),depth)
+      val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
       if !equate(g,dom,evaluate(a,env,s),depth) then throw("lambda domain mismatch")
       val x = memo(Local(depth,dom))
       check(g,b,open-body(cod,x),Cons(x,env),Cons(dom,types),depth+1,s)
     Let(a,x,b) ->
-      val _ = sort-of(g,infer(g,a,env,types,depth,s),depth)
+      val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
       val dom = evaluate(a,env,s)
-      check(g,x,dom,env,types,depth,s)
+      check-here(g,x,dom,env,types,depth,s)
       check(g,b,expected,Cons(suspend(x,env,s),env),Cons(dom,types),depth+1,s)
     _ ->
-      val actual = infer(g,e,env,types,depth,s)
+      val actual = infer-here(g,e,env,types,depth,s)
       if !equate(g,expected,actual,depth) then throw("type mismatch, expected " ++ describe(g,expected,6,depth) ++ ", inferred " ++ describe(g,actual,6,depth))
 
 fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <div,exn,search> value
+  with typing-scope
+  infer-here(g,e,env,types,depth,s)
+
+fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,div,exn,search> value
   fun local-eval(t){ evaluate(t,env,s) }
-  fun local-infer(t){ infer(g,t,env,types,depth,s) }
+  fun local-infer(t){ infer-here(g,t,env,types,depth,s) }
   match e
     NatLit(_,z,_) -> neutral-type(g,Global(z,[]),depth)
     Proj(n,i,r) -> projection-type(g,n,i,local-eval(r),local-infer(r),depth,True)
@@ -256,10 +265,11 @@ fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, de
       Nothing -> throw("unbound variable " ++ i.show)
     Sort(u) -> VSort(Succ(instantiate(u,s)))
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
-    App(f,x) ->
-      with implementation { infer-application(premises(),g,e,env,types,depth,s) }
+    App(f,x,id) ->
+      with shared-type(id,fn(){delay{local-eval(e)}})
+      with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,types,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)
-      check(g,x,dom,env,types,depth,s)
+      check-here(g,x,dom,env,types,depth,s)
       open-body(cod,suspend(x,env,s))
     Pi(a,b) ->
       val u = sort-of(g,local-infer(a),depth)
@@ -274,7 +284,7 @@ fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, de
     Let(a,x,b) ->
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
-      check(g,x,dom,env,types,depth,s)
+      check-here(g,x,dom,env,types,depth,s)
       infer(g,b,Cons(suspend(x,env,s),env),Cons(dom,types),depth+1,s)
 
 fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
