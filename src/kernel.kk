@@ -165,6 +165,7 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,se
     (VSort(a),VSort(b)) -> equivalent(a,b)
     (Local(a,_),Local(b,_)) -> a == b
     (Global(a,us),Global(b,vs)) ->
+      with implementation { a==b && equivalent-levels(us,vs) }
       a == b && us.length == vs.length && us.zip(vs).all(fn((u,v)){ equivalent(u,v) })
     (Applied(f,x),Applied(h,y)) ->
       with implementation { same-spine(premises(),g,l,r,depth) }

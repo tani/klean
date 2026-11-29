@@ -207,6 +207,18 @@ pub fun proposition-sort(g : globals, a : value) : <div,exn,search> maybe<bool>
         Nothing -> Nothing
     _ -> Nothing
 
+fun same-levels(^l : list<level>, ^r : list<level>) : div bool
+  match (l,r)
+    ([],[]) -> True
+    (Cons(u,us),Cons(v,vs)) -> same-level(u,v) && same-levels(us,vs)
+    _ -> False
+
+pub fun equivalent-levels(l : list<level>, r : list<level>) : <div,exn,search> bool
+  match (l,r)
+    ([],[]) -> True
+    (Cons(u,us),Cons(v,vs)) -> equivalent(u,v) && equivalent-levels(us,vs)
+    _ -> False
+
 // A shallow structural comparison avoids computing dependent argument types
 // when two applications already have the same arguments.
 // Return the unused node budget on success. Opening both binders with the
@@ -224,7 +236,7 @@ fun matching-budget(l : value, r : value, depth : int, budget : int) : <div,exn,
     (Local(i,_),Local(j,_)) -> matched(i==j)
     (Natural(i,z,k),Natural(j,w,h)) -> matched(z==w && k==h && i==j)
     (VSort(a),VSort(b)) -> matched(same-level(a,b))
-    (Global(a,us),Global(b,vs)) -> matched(a==b && us.length==vs.length && us.zip(vs).all(fn((u,v)){same-level(u,v)}))
+    (Global(a,us),Global(b,vs)) -> matched(a==b && same-levels(us,vs))
     (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> matching-budget(x,y,depth,rest)
     (Applied(f,x),Applied(h,y)) ->
       val n = matching-budget(f,h,depth,rest)
@@ -465,7 +477,7 @@ fun same-domain(l : expr, r : expr, fuel : int) : div bool
   if fuel<=0 then return False
   match (l,r)
     (Const(n,us),Const(m,vs)) ->
-      n==m && us.length==vs.length && us.zip(vs).all(fn((u,v)){same-level(u,v)})
+      n==m && same-levels(us,vs)
     (App(f,x,_),App(h,y,_)) -> same-domain(f,h,fuel - 1) && same-domain(x,y,fuel - 1)
     (NatLit(i,z,k),NatLit(j,a,b)) -> i==j && z==a && k==b
     (Sort(u),Sort(v)) -> same-level(u,v)
