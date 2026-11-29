@@ -1,6 +1,9 @@
 module searchspec
 
 import strategy
+import kernel
+import table
+import universe
 
 fun diverge() : <div,search> maybe<int>
   checkpoint()
@@ -15,12 +18,59 @@ fun competing() : <div,exn,search> bool
     Just((0,2)) -> True
     _ -> False
 
+// Compare closed, well-typed terms by both interpreters. The last three
+// judgments differ in the iteration count, function and seed respectively.
+fun iterations(p : plan) : <div,exn> ()
+  with interpret(p)
+  fun c(n){Const(n,[])}
+  fun ax(g,n,t){declare(g,n,Decl([],t,Nothing,Ordinary),Nothing)}
+  fun defn(g,n,t,e){declare(g,n,Decl([],t,Just(e),Definition(1)),Just(e))}
+  val t = c(1)
+  val endo = Pi(t,t)
+  val ty = Pi(endo,endo)
+  val base = ax(Empty,1,Sort(Succ(Zero)))
+  val ops = ax(ax(base,2,endo),3,endo)
+  val seeds = ax(ax(ops,4,t),5,t)
+  fun power(n : int) : div expr
+    if n==0 then Bound(0) else App(Bound(1),power(n - 1))
+  val two = defn(seeds,6,ty,Lam(endo,Lam(t,power(2))))
+  val three = defn(two,7,ty,Lam(endo,Lam(t,power(3))))
+  val four = defn(three,8,ty,Lam(endo,Lam(t,power(4))))
+  val twice = App(c(6),Bound(1))
+  val g = defn(four,9,ty,Lam(endo,Lam(t,App(App(c(6),twice),Bound(0)))))
+  fun term(n,f,x){App(c(2),App(App(c(n),c(f)),c(x)))}
+  val lhs = term(9,2,4)
+  fun agrees(rhs){checked-equivalent(g,[],lhs,rhs)}
+  if !agrees(term(8,2,4)) || agrees(term(7,2,4)) || agrees(term(8,3,4)) || agrees(term(8,2,5)) then
+    throw("invalid iterator comparison")
+
+fun records(p : plan) : <div,exn> ()
+  with interpret(p)
+  fun c(n){Const(n,[])}
+  val t = c(1)
+  val r = c(2)
+  val base = declare(Empty,1,Decl([],Sort(Succ(Zero)),Nothing,Ordinary),Nothing)
+  val family = declare(base,2,Decl([],Sort(Succ(Zero)),Nothing,Family(0,[3],0)),Nothing)
+  val ctor = declare(family,3,Decl([],Pi(t,Pi(t,r)),Nothing,Structure-ctor(2,2)),Nothing)
+  val g = declare(ctor,4,Decl([],Pi(r,r),Nothing,Ordinary),Nothing)
+  fun wrap(body){Lam(r,App(c(4),body))}
+  fun copy(i,j){wrap(App(App(c(3),Proj(2,i,Bound(0))),Proj(2,j,Bound(0))))}
+  val lhs = wrap(Bound(0))
+  if !checked-equivalent(g,[],lhs,copy(0,1)) || checked-equivalent(g,[],lhs,copy(1,0)) then
+    throw("invalid record eta comparison")
+
 pub fun main()
+  iterations(Direct)
+  iterations(Guided(By-height))
+  records(Direct)
+  records(Guided(By-height))
   val direct = interpret(Direct)
     conversion
       if shortcut(fn(){throw("direct evaluated the shortcut")}) then False else
         implementation(fn(){True},fn(){throw("direct evaluated the fast branch")})
   if !direct then throw("direct comparison failed")
+  if interpret(Direct,fn(){probe(8,fn(){throw("direct ran a probe")})}) then throw("unexpected shortcut")
+  if interpret(Guided(By-height),fn(){probe(8,fn(){diverge().is-just})}) then throw("cutoff proved equality")
   val guided = interpret(Guided(By-height))
     conversion{competing()}
   if !guided then throw("cutoff discarded a successful alternative")

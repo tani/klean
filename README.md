@@ -51,6 +51,23 @@ selects the work to run. `checkpoint()` marks a conversion or unfolding step.
   diverge or exhaust resources on large inputs. It is useful for examining
   the rules on small examples.
 
+The guided handler compares arguments along a dependent telescope in one
+pass. Its bounded `probe` can establish higher-order equality by composing
+counts of repeated function applications, or recognize a record rebuilt from
+its own projections. An unsuccessful probe resumes ordinary conversion.
+Natural-number folds with a successor step use the checked constructor
+identities. Forwarding definitions retain their original bodies and gain a
+direct target when applied to an argument.
+
+To compare the two release checkers on the same microbenchmark input, export
+the case once. Both commands include reading and checking the NDJSON.
+
+```sh
+nl-ref --emit reference/nano-lean/benches/micro/church.ltc > /tmp/klean-church.ndjson
+./result/bin/klean /tmp/klean-church.ndjson
+nl-fast -j 1 --import-threads 1 --no-cache --no-reorder -q /tmp/klean-church.ndjson
+```
+
 The inductive checker derives recursor types and computation rules from the
 constructors. It supports indexed families and closed, unindexed nested
 families such as `Lean.Syntax`. It reports an error for mutual inductives

@@ -1,6 +1,7 @@
 module importer
 
 import strategy
+import std/core/unsafe
 
 import ndjson
 import table
@@ -14,6 +15,11 @@ struct name-ref
   symbol : int
   label : string
 
+struct checked-theorem
+  params : list<int>
+  signature : expr
+  proof : expr
+
 pub struct archive
   header : bool
   names : table<name-ref>
@@ -21,16 +27,19 @@ pub struct archive
   levels : table<level>
   expressions : table<expr>
   environment : globals
+  nat-ctors : maybe<(int,int)>
+  previous : maybe<checked-theorem>
   count : int
 
 fun copy(a : archive, header : bool = a.header, names : table<name-ref> = a.names,
          symbols : symbols = a.symbols, levels : table<level> = a.levels,
          expressions : table<expr> = a.expressions, environment : globals = a.environment,
-         count : int = a.count)
-  Archive(header,names,symbols,levels,expressions,environment,count)
+         count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors,
+         previous : maybe<checked-theorem> = a.previous)
+  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,previous,count)
 
 pub fun initial() : <div,exn> archive
-  Archive(False,Empty.put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),Empty,Empty,0)
+  Archive(False,Empty.put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),Empty,Empty,Nothing,Nothing,0)
 
 fun fields(j : json) : exn list<(string,json)>
   match j
@@ -101,11 +110,17 @@ fun builtin(a : archive, path : list<string>) : <div,exn> int
   })
 
 fun numeral(a : archive, i : int) : <div,exn,search> expr
-  val n = builtin(a,["Nat"])
-  val z = builtin(a,["Nat","zero"])
-  val k = builtin(a,["Nat","succ"])
-  if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
-  else throw("invalid Nat literal prerequisites")
+  fun by-rule()
+    val n = builtin(a,["Nat"])
+    val z = builtin(a,["Nat","zero"])
+    val k = builtin(a,["Nat","succ"])
+    if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
+    else throw("invalid Nat literal prerequisites")
+  fun fast()
+    match a.nat-ctors
+      Just((z,k)) -> NatLit(i,z,k)
+      Nothing -> by-rule()
+  implementation(by-rule,fast)
 
 fun read-expr(a : archive, tag : string, j : json)
   fun child(k){ expr-at(a,j.member(k)) }
@@ -170,7 +185,18 @@ fun add-declaration(a : archive, tag : string, j : json)
     hints -> Definition(hints.member("regular").nat)
    else Ordinary
   val d = Decl(params,ty,body,reduction)
-  val checked = declare(a.environment,n.symbol,d,rhs,tag=="thm")
+  // Earlier declarations stay in scope. Reuse a theorem judgment only for
+  // the identical export DAG nodes in exactly the same universe context.
+  fun previously-checked()
+    match (a.previous,rhs)
+      (Just(Checked-theorem(ps,t,e)),Just(proof)) ->
+        unsafe-ptr-eq(t,ty) && unsafe-ptr-eq(e,proof) && same-list(ps,params)
+      _ -> False
+  val theorem = tag=="thm"
+  val checked = if theorem && shortcut(previously-checked) then a.environment.put(n.symbol,d)
+                else declare(a.environment,n.symbol,d,rhs,theorem)
+  val previous = if theorem then implementation(fn(){Nothing},fn(){rhs.map(fn(e){Checked-theorem(params,ty,e)})})
+                 else a.previous
   fun accelerated-decl()
     match n.label.split(".")
       ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
@@ -184,7 +210,7 @@ fun add-declaration(a : archive, tag : string, j : json)
           Error(_) -> checked
       _ -> checked
   val g = implementation(fn(){checked},accelerated-decl)
-  a.copy(environment=g,count=a.count+1)
+  a.copy(environment=g,previous=previous,count=a.count+1)
 
 fun flag(j : json)
   match j
@@ -268,6 +294,13 @@ pub fun record(a : archive, row : json) : <div,exn,search> archive
       match index
         "in" -> add-name(a,k.nat,tag,j)
         "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
-        "ie" -> a.copy(expressions=a.expressions.put(k.nat,read-expr(a,tag,j)))
+        "ie" ->
+          val e = read-expr(a,tag,j)
+          // An export only extends the environment. Once a literal has passed
+          // the family check, later literals use the same two constructors.
+          val ctors = match (a.nat-ctors,e)
+            (Nothing,NatLit(_,z,s)) -> implementation(fn(){Nothing},fn(){Just((z,s))})
+            _ -> a.nat-ctors
+          a.copy(expressions=a.expressions.put(k.nat,e),nat-ctors=ctors)
         _ -> throw("unknown record tag " ++ index)
     _ -> throw("invalid export record")

@@ -73,6 +73,33 @@ with tempfile.TemporaryDirectory() as tmp:
     for theory in (False, True):
         check(small, True, 35, theory=theory)
 
+    # Renaming add exercises the recursor equations without native arithmetic.
+    # Both kernels must notice an off-by-one result for that same fold.
+    for actual, accepted in ((6, True), (7, False)):
+        small.write_text(source.replace('"str":"add"', '"str":"plus"')
+                         .replace(f'"{huge}"', '"3"').replace(f'"{2*huge}"', f'"{actual}"'))
+        for theory in (False, True):
+            check(small, accepted, theory=theory)
+
+    # Reusing checked DAG nodes still requires the original universe binders
+    # and a fresh declaration name.
+    rows = []
+    for line in (fixtures / "foundations.ndjson").read_text().splitlines():
+        row = json.loads(line)
+        rows.append(row)
+        if "thm" in row and row["thm"]["levelParams"]:
+            break
+    original = rows[-1]["thm"]
+    fresh = max(r["in"] for r in rows if "in" in r) + 1
+    rows.append({"in": fresh, "str": {"pre": 0, "str": "copyProof"}})
+    for name, params, accepted in ((fresh, original["levelParams"], True),
+                                   (fresh, [], False),
+                                   (original["name"], original["levelParams"], False)):
+        decl = {"thm": dict(original, name=name, levelParams=params, all=[name])}
+        path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, decl]))
+        for theory in (False, True):
+            check(path, accepted, theory=theory)
+
     # Converting A600 to P requires more than one 512-step attempt in every
     # unfolding order. Both agreement and disagreement must survive the retry.
     chain = Path(tmp) / "aliases.ndjson"

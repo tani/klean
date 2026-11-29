@@ -43,6 +43,7 @@ fun decl-key(d : decl, ref-id : int -> <div|e> string) : <div|e> string
   val rule = match d.role
     Ordinary -> "d"
     Definition(_) -> "d"
+    Forward(_,_) -> "d"
     Arithmetic(op,z,k,y,n) -> "op:" ++ op ++ ";" ++ ref-id(z) ++ ref-id(k) ++
                                 (if op=="ble" || op=="beq" then ref-id(y) ++ ref-id(n) else "")
     Family(p,cs,i) -> "I" ++ p.show ++ ";" ++ i.show ++ ";" ++ cs.map(ref-id).join ++ "."

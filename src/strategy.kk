@@ -72,6 +72,11 @@ fun attempt(order : unfolding, budget : int, action : () -> <div,exn,search> a) 
       if left <= 0 then exhausted()
   Just(action())
 
+// Bound an optional proof independently of the enclosing comparison. A miss
+// or a cutoff leaves the original judgment to the ordinary kernel rules.
+pub fun probe(budget : int, test : () -> <div,exn,search> bool) : <div,exn,search> bool
+  shortcut(fn(){attempt(Left-first,budget,test).default(False)})
+
 // A completed negative judgment is final too. Only a cutoff schedules a retry.
 pub fun conversion(action : () -> <div,exn,search> bool) : <div,exn,search> bool
   fun go(budget : int) : <div,exn> bool
