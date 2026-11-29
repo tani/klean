@@ -194,19 +194,26 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
   go(v,0)
 
 // Decode the checked Int constructors as n and -(n+1).
+inline fun as-integer(normalize : value -> <div,exn,search> value,
+                      x : suspension, z : int, k : int, positive : int, negative : int) : <div,exn,search> maybe<int>
+  match normalize(x.force-value)
+    Applied(Global(c,[]),n) | c==positive -> as-natural(normalize,n.force-value,z,k)
+    Applied(Global(c,[]),n) | c==negative -> as-natural(normalize,n.force-value,z,k).map(fn(i){0 - (i+1)})
+    _ -> Nothing
+
+inline fun signed-literal(i : int, z : int, k : int, positive : int, negative : int) : value
+  val ctor = if i<0 then negative else positive
+  val n = if i<0 then 0 - (i+1) else i
+  Applied(Global(ctor,[]),Ready(Natural(n,z,k)))
+
 fun signed-arithmetic(normalize : value -> <div,exn,search> value, op : string, z : int, k : int,
                       p : int, m : int, yes : int, no : int, args : list<suspension>) : <div,exn,search> maybe<value>
   fun natural(x : suspension)
     as-natural(normalize,x.force-value,z,k)
   fun integer(x : suspension)
-    match normalize(x.force-value)
-      Applied(Global(c,[]),arg) | c==p -> natural(arg)
-      Applied(Global(c,[]),arg) | c==m -> natural(arg).map(fn(n){0 - (n+1)})
-      _ -> Nothing
+    as-integer(normalize,x,z,k,p,m)
   fun integer-result(i : int)
-    val ctor = if i<0 then m else p
-    val n = if i<0 then 0 - (i+1) else i
-    Applied(Global(ctor,[]),Ready(Natural(n,z,k)))
+    signed-literal(i,z,k,p,m)
   fun boolean-result(b)
     Global(if b then yes else no,[])
   match args
@@ -275,6 +282,33 @@ noinline fun set-integer-list(name : int, spec : list-constructors, args : list<
         _ -> Nothing
     _ -> Nothing
 
+// These checked folds consume only canonical Int constructors. A neutral
+// coefficient or list tail leaves the original reduction available. Only
+// leading can finish before inspecting the tail.
+noinline fun query-integer-list(query : integer-list-query, spec : list-constructors, negative : int,
+                               args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  val List-constructors(nil,cons,_,positive,z,k) = spec
+  fun literal(i : int)
+    signed-literal(i,z,k,positive,negative)
+  fun walk(xs : suspension, gcd : int) : <div,exn,search> maybe<value>
+    val (head,fields) = spine(normalize(xs.force-value))
+    match (head,fields)
+      (Global(c,_),[_]) | c==nil ->
+        val result = match query
+          Leading -> literal(0)
+          Gcd -> Natural(gcd,z,k)
+        Just(result)
+      (Global(c,_),[_,x,rest]) | c==cons ->
+        match as-integer(normalize,x,z,k,positive,negative)
+          Nothing -> Nothing
+          Just(i) -> match query
+            Leading -> if i==0 then walk(rest,gcd) else Just(literal(i))
+            Gcd -> walk(rest,gcd-of(gcd,i.abs))
+      _ -> Nothing
+  match args
+    [xs] -> walk(xs,0)
+    _ -> Nothing
+
 pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -284,6 +318,7 @@ pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, no
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
     Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
     Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
+    Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -602,6 +637,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Definition(_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Option-default(_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -718,6 +754,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Forward(rank,_) -> step(rank)
             Option-default(rank,_,_) -> step(rank)
             Integer-list-set(rank,_) -> step(rank)
+            Integer-list-query(rank,_,_,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -741,6 +778,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Forward(rank,_) -> rank
       Option-default(rank,_,_) -> rank
       Integer-list-set(rank,_) -> rank
+      Integer-list-query(rank,_,_,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0

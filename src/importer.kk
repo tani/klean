@@ -233,8 +233,34 @@ fun certify-integer-list-set(a : archive, g : globals, n : int, d : decl) : <div
   val constructors = List-constructors(nil,cons,element,of-nat,zero,succ)
   Just(Decl(d.params,d.signature,d.definition,Integer-list-set(height,constructors)))
 
+fun certify-integer-list-query(a : archive, g : globals, n : int, d : decl, op : string) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val nil = builtin(a,["List","nil"])
+  val cons = builtin(a,["List","cons"])
+  val element = builtin(a,["Int"])
+  val positive = builtin(a,["Int","ofNat"])
+  val negative = builtin(a,["Int","negSucc"])
+  val zero = builtin(a,["Nat","zero"])
+  val succ = builtin(a,["Nat","succ"])
+  val certificate = digest(g,[n,nil,cons,element,positive,negative,zero,succ])
+  val expected = if op=="leading" then
+    "e4cc9516a6dc70b8c11b4abc40505c4d502fb7cb334a0b88d198361d2585c9f5"
+  else
+    "1f64b57332a49f27a299191058b91fd1557150bf5117d937a4c08e6b6cbb359a"
+  if certificate!=expected then return Nothing
+  val constructors = List-constructors(nil,cons,element,positive,zero,succ)
+  val query = if op=="leading" then Leading else Gcd
+  Just(Decl(d.params,d.signature,d.definition,Integer-list-query(height,query,constructors,negative)))
+
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["Lean","Omega","IntList",op] | tag=="def" && (op=="leading" || op=="gcd") ->
+      val candidate = try{certify-integer-list-query(a,checked,n.symbol,d,op)}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["Lean","Omega","IntList","set"] | tag=="def" ->
       val candidate = try{certify-integer-list-set(a,checked,n.symbol,d)}
       match candidate

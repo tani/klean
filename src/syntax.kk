@@ -28,6 +28,10 @@ pub struct list-constructors
   zero : int
   successor : int
 
+pub type integer-list-query
+  Leading
+  Gcd
+
 pub type role
   Ordinary
   Definition(height : int)
@@ -36,6 +40,7 @@ pub type role
   Signed-arithmetic(op : string, zero : int, successor : int, positive : int, negative : int, yes : int, no : int)
   Option-default(height : int, none : int, some-ctor : int)
   Integer-list-set(height : int, constructors : list-constructors)
+  Integer-list-query(height : int, query : integer-list-query, constructors : list-constructors, negative : int)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)

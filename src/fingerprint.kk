@@ -54,6 +54,7 @@ fun decl-key(d : decl, ref-id : int -> <div|e> string) : <div|e> string
                               rs.map(fn(r){ref-id(r.constructor) ++ r.fields.show ++ ";" ++ key(r.rhs)}).join ++ "."
     Option-default(_,_,_) -> "d"
     Integer-list-set(_,_) -> "d"
+    Integer-list-query(_,_,_,_) -> "d"
     Quotient -> "Q"
     Quotient-mk -> "M"
     Quotient-elim(c,i) -> "E" ++ ref-id(c) ++ i.show ++ ";"
