@@ -116,8 +116,8 @@ fun reads-binder(e : expr, i : int) : bool
   match e
     Bound(j) -> i==j
     App(f,x,_,_) -> reads-binder(f,i) || reads-binder(x,i)
-    Lam(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
-    Pi(a,b) -> reads-binder(a,i) || reads-binder(b,i+1)
+    Lam(a,b,_) -> reads-binder(a,i) || reads-binder(b,i+1)
+    Pi(a,b,_) -> reads-binder(a,i) || reads-binder(b,i+1)
     Let(a,x,b) -> reads-binder(a,i) || reads-binder(x,i) || reads-binder(b,i+1)
     Proj(_,_,r) -> reads-binder(r,i)
     _ -> False
@@ -256,7 +256,7 @@ fun check(g : globals, e : expr, expected : value, env : list<suspension>, types
 
 fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,div,exn,search> ()
   match e
-    Lam(a,b) ->
+    Lam(a,b,_) ->
       val (dom,cod) = product-of(g,expected,depth)
       val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
       if !equate(g,dom,evaluate(a,env,s),depth) then throw("lambda domain mismatch")
@@ -292,12 +292,14 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value
       val (dom,cod) = product-of(g,local-infer(f),depth)
       check-here(g,x,dom,env,types,depth,s)
       open-body(cod,suspend(x,env,s))
-    Pi(a,b) ->
+    Pi(a,b,id) ->
+      with shared-type(id)
       val u = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1,s)
       VSort(Imax(u,sort-of(g,cod,depth+1)))
-    Lam(a,b) ->
+    Lam(a,b,id) ->
+      with shared-type(id)
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1,s)
@@ -334,7 +336,7 @@ pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : boo
 pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search> bool
   val d = g.fetch(n)
   match (d.role,d.signature,g.fetch(z).signature,g.fetch(k).signature)
-    (Family(0,[c,s],0),Sort(u),Const(t,[]),Pi(Const(t1,[]),Const(t2,[]))) ->
+    (Family(0,[c,s],0),Sort(u),Const(t,[]),Pi(Const(t1,[]),Const(t2,[]),_)) ->
       d.params.is-empty && c==z && s==k && t==n && t1==n && t2==n && equivalent(u,Succ(Zero))
     _ -> False
 
@@ -343,7 +345,7 @@ pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
   val s = d.params.map(fn(n){ (n,Param(n)) })
   fun go(e : expr, env : list<suspension>, types : list<value>, depth : int) : <div,exn,search> list<level>
     match e
-      Pi(a,b) ->
+      Pi(a,b,_) ->
         val u = sort-of(g,infer(g,a,env,types,depth,s),depth)
         val dom = evaluate(a,env,s)
         Cons(u,go(b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1))

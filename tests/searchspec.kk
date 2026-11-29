@@ -65,8 +65,8 @@ fun records(p : plan) : <div,exn> ()
   if !checked-equivalent(g,[],lhs,copy(0,1)) || checked-equivalent(g,[],lhs,copy(1,0)) then
     throw("invalid record eta comparison")
 
-// Both lambdas contain the same exported application under two distinct
-// binders at the same depth. Its result is P on the left and Q on the right.
+// Both contexts share a lambda and an application at the same depth.
+// Their results depend on the surrounding P or Q binder.
 fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
   with interpret(p)
   val prop = Sort(Zero)
@@ -74,7 +74,7 @@ fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
   val right = Const(2,[])
   fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
   val g = ax(ax(Empty,1,prop),2,prop)
-  val call = App(Bound(1),Bound(0),42)
+  val call = App(Lam(prop,App(Bound(2),Bound(1),42),43),left)
   fun body(t){ Lam(Pi(t,t),Lam(t,call)) }
   fun arrow(t,r){ Pi(Pi(t,t),Pi(t,r)) }
   val combine = Pi(arrow(left,left),Pi(arrow(right,if valid then right else left),left))

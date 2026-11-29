@@ -11,8 +11,8 @@ pub type expr
   Sort(u : level)
   Const(name : int, us : list<level>)
   App(f : expr, x : expr, export-id : int = -1, support : int64 = (-1).int64)
-  Lam(domain : expr, body : expr)
-  Pi(domain : expr, body : expr)
+  Lam(domain : expr, body : expr, binder-id : int = -1)
+  Pi(domain : expr, body : expr, binder-id : int = -1)
   Let(annotation : expr, rhs : expr, body : expr)
 
 pub struct rule

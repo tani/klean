@@ -67,8 +67,8 @@ pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn>
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
     App(f,x,_,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
-    Pi(a,b) -> Product(suspend(a,env,s),Closure(b,env,s))
-    Lam(a,b) -> Lambda(suspend(a,env,s),Closure(b,env,s))
+    Pi(a,b,_) -> Product(suspend(a,env,s),Closure(b,env,s))
+    Lam(a,b,_) -> Lambda(suspend(a,env,s),Closure(b,env,s))
     Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)
 
 pub fun open-body(c : closure, arg : suspension) : <div,exn> value

@@ -28,8 +28,8 @@ fun term-key(e : expr, ps : list<int>, ref-id : int -> <div|e1> string) : <div|e
     Const(n,us) -> "c" ++ ref-id(n) ++ us.map(fn(u){level-key(u,ps)}).join ++ "."
     Sort(u) -> "u" ++ level-key(u,ps)
     App(f,x,_,_) -> "a" ++ key(f) ++ key(x)
-    Lam(a,b) -> "l" ++ key(a) ++ key(b)
-    Pi(a,b) -> "p" ++ key(a) ++ key(b)
+    Lam(a,b,_) -> "l" ++ key(a) ++ key(b)
+    Pi(a,b,_) -> "p" ++ key(a) ++ key(b)
     Let(a,x,b) -> "t" ++ key(a) ++ key(x) ++ key(b)
     Proj(n,i,r) -> "j" ++ ref-id(n) ++ i.show ++ ";" ++ key(r)
     NatLit(i,z,k) -> "n" ++ i.show ++ ";" ++ ref-id(z) ++ ref-id(k)

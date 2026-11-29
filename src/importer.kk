@@ -150,8 +150,8 @@ fun read-expr(a : archive, id : int, tag : string, j : json)
       val x = child("arg")
       with implementation { export-application(f,x,id) }
       App(f,x,id)
-    "forallE" -> { binder(); Pi(child("type"),child("body")) }
-    "lam" -> { binder(); Lam(child("type"),child("body")) }
+    "forallE" -> { binder(); Pi(child("type"),child("body"),id) }
+    "lam" -> { binder(); Lam(child("type"),child("body"),id) }
     "letE" ->
       val _ = name-at(a,j.member("name"))
       val _ = j.member("nondep").flag

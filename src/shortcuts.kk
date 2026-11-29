@@ -13,7 +13,7 @@ pub struct judgments
   neutral-type : (globals,value,int) -> <div,exn,search> value
   identical-head : (globals,value,value,int) -> <div,exn,search> bool
   same-at : (globals,value,suspension,suspension,int) -> <div,exn,search> bool
-// An export application ID denotes one immutable syntax node. A fresh handler
+// An export expression ID denotes one immutable syntax node. A fresh handler
 // scopes its inferred type to the globals, universes and local context in use.
 
 pub effect typing
@@ -53,8 +53,8 @@ pub fun export-application(f : expr, x : expr, id : int) : div expr
       Bound(i) -> if i>=0 && i<63 then (1.int64).shl(i) else unknown
       App(_,_,_,slots) -> slots
       Proj(_,_,r) -> support(r,fuel - 1)
-      Pi(a,b) -> merge(support(a,fuel - 1),under(b))
-      Lam(a,b) -> merge(support(a,fuel - 1),under(b))
+      Pi(a,b,_) -> merge(support(a,fuel - 1),under(b))
+      Lam(a,b,_) -> merge(support(a,fuel - 1),under(b))
       Let(a,r,b) -> merge(merge(support(a,fuel - 1),support(r,fuel - 1)),under(b))
       _ -> 0.int64
   val left = support(f,5)
@@ -66,7 +66,7 @@ fun beta-spine-in(term : expr, args : list<suspension>, s : substitution,
                   lexical : list<suspension>) : <div,exn> value
   fun saturate(e : expr, rest : list<suspension>, env : list<suspension>) : <div,exn> value
     match (e,rest)
-      (Lam(_,body),Cons(x,xs)) -> saturate(body,xs,Cons(x,env))
+      (Lam(_,body,_),Cons(x,xs)) -> saturate(body,xs,Cons(x,env))
       _ -> rest.foldl(evaluate(e,env,s),apply-value)
   saturate(term,args,lexical)
 
@@ -96,7 +96,7 @@ fun literal-fold(normalize : value -> <div,exn,search> value, preamble : int, in
       if count==0 then return Just(base.force-value)
       match step.force-value
         Lambda(_,cl) -> match cl.term
-          Lam(_,App(Const(c,[]),Bound(0),_,_)) | c==k ->
+          Lam(_,App(Const(c,[]),Bound(0),_,_),_) | c==k ->
             as-natural(normalize,base.force-value,z,k).map(fn(b){Natural(b+count,z,k)})
           _ -> Nothing
         _ -> Nothing
@@ -294,7 +294,7 @@ pub fun field-from-body(g : globals, owner : int, field : int, record : value,
           val (_,args) = spine(record)
           fun select(t : expr, env : list<suspension>, rest : list<suspension>) : <div,exn> maybe<value>
             match (t,rest)
-              (Lam(_,body),Cons(x,xs)) -> select(body,Cons(x,env),xs)
+              (Lam(_,body,_),Cons(x,xs)) -> select(body,Cons(x,env),xs)
               (App(_,_,_,_),[]) ->
                 fun gather(v : expr, items : list<expr>) : <div,exn> maybe<value>
                   match v
@@ -319,7 +319,7 @@ fun field-from-call(g : globals, d : decl, args : list<suspension>) : <div,exn> 
     (Just(body),Just(record)) ->
       fun select(t : expr) : <div,exn> maybe<value>
         match t
-          Lam(_,rest) -> select(rest)
+          Lam(_,rest,_) -> select(rest)
           Proj(owner,field,Bound(0)) -> field-from-body(g,owner,field,record.force-value,args.drop(arity))
           _ -> Nothing
       select(body)
@@ -329,9 +329,9 @@ pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : li
   if from-prop then return Nothing
   fun at(t : expr, remaining : int) : <div,exn,search> maybe<value>
     match t
-      Pi(Bound(j),_) | remaining==0 && j>=field && j<field+p ->
+      Pi(Bound(j),_,_) | remaining==0 && j>=field && j<field+p ->
         args[p+field - 1 - j].map(fn(x){x.force-value})
-      Pi(_,b) | remaining>0 -> at(b,remaining - 1)
+      Pi(_,b,_) | remaining>0 -> at(b,remaining - 1)
       _ -> Nothing
   at(g.fetch(ctor).signature,p+field)
 
@@ -340,7 +340,7 @@ pub fun proposition-sort(g : globals, a : value) : <div,exn,search> maybe<bool>
   // independently of the values used to instantiate its term binders.
   fun result-sort(e : expr, args : list<suspension>) : div maybe<level>
     match (e,args)
-      (Pi(_,body),Cons(_,rest)) -> result-sort(body,rest)
+      (Pi(_,body,_),Cons(_,rest)) -> result-sort(body,rest)
       (Sort(u),Nil) -> Just(u)
       _ -> Nothing
   val (h,args) = spine(a)
@@ -582,7 +582,7 @@ fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <
     Bound(i) -> env[i].unjust.force
     Const(n,us) -> iter-global(g,n,us.map(fn(u){instantiate(u,s)}))
     App(f,x,_,_) -> repeat-apply(g,1,iter-eval(g,f,env,s),delay{iter-eval(g,x,env,s)})
-    Lam(_,body) -> iter-lambda(body,env,s)
+    Lam(_,body,_) -> iter-lambda(body,env,s)
     Let(_,x,b) -> iter-eval(g,b,Cons(delay{iter-eval(g,x,env,s)},env),s)
     _ -> Unknown
 
@@ -613,9 +613,9 @@ fun iterators-agree(g : globals, x : value, y : value) : <div,exn,search> bool
     match v
       Applied(Applied(_,_),_) -> match head-of(v)
         Global(n,_) -> match g.fetch(n).definition
-          Just(Lam(Pi(_,_),Lam(_,_))) -> True
-          Just(Lam(Const(t,_),Lam(_,_))) -> match g.fetch(t).definition
-            Just(Pi(_,_)) -> True
+          Just(Lam(Pi(_,_,_),Lam(_,_,_),_)) -> True
+          Just(Lam(Const(t,_),Lam(_,_,_),_)) -> match g.fetch(t).definition
+            Just(Pi(_,_,_)) -> True
             _ -> False
           _ -> False
         _ -> False
@@ -834,7 +834,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
           _ -> False
       fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,div,exn,search> value
         match (t,xs)
-          (Pi(domain,body),Cons(x,rest)) ->
+          (Pi(domain,body,_),Cons(x,rest)) ->
             if !declared-at(x,domain) then check(x,evaluate(domain,bound,subst))
             walk(body,Cons(suspend(x,env,s),bound),rest)
           _ -> apply-type(evaluate(t,bound,subst),xs)
@@ -848,7 +848,7 @@ pub fun forwarding(g : globals, d : decl) : <div,exn> decl
       _ -> target
     Decl(d.params,d.signature,d.definition,Forward(rank,dest))
   match (d.params,d.role,d.definition)
-    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_,_)))) -> forward(rank,target)
+    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_,_),_))) -> forward(rank,target)
     (Nil,Definition(rank),Just(Const(target,[]))) -> forward(rank,target)
     _ -> d
 
@@ -857,7 +857,7 @@ pub fun forwarding(g : globals, d : decl) : <div,exn> decl
 pub fun note-field-selector(d : decl) : div decl
   fun arity(t : expr, n : int) : div int
     match t
-      Lam(_,body) -> arity(body,n+1)
+      Lam(_,body,_) -> arity(body,n+1)
       Proj(_,_,Bound(0)) -> n
       _ -> 0
   match (d.role,d.definition)

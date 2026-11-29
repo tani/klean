@@ -36,8 +36,8 @@ fun rewrite(e : expr, depth : int, on-var : (int,int) -> exn expr, on-name : (in
     NatLit(_,_,_) -> e
     Sort(_) -> e
     App(f,x,_,_) -> App(at(f,depth),at(x,depth))
-    Pi(a,b) -> Pi(at(a,depth),at(b,depth+1))
-    Lam(a,b) -> Lam(at(a,depth),at(b,depth+1))
+    Pi(a,b,_) -> Pi(at(a,depth),at(b,depth+1))
+    Lam(a,b,_) -> Lam(at(a,depth),at(b,depth+1))
     Let(a,x,b) -> Let(at(a,depth),at(x,depth),at(b,depth+1))
     Proj(n,i,r) -> Proj(n,i,at(r,depth))
 
@@ -51,7 +51,7 @@ fun opened(e : expr, scope : list<int>)
 
 fun telescope(e : expr, scope : list<int> = [], next : int = -1) : <div,exn> (list<binder>,expr)
   match e
-    Pi(a,b) ->
+    Pi(a,b,_) ->
       val (rest,end) = telescope(b,Cons(next,scope),next - 1)
       (Cons((next,opened(a,scope)),rest),end)
     _ -> ([],opened(e,scope))
@@ -69,8 +69,8 @@ fun equal-expr(a : expr, b : expr) : <div,exn,search> bool
     (Bound(i),Bound(j)) -> i==j
     (Const(n,us),Const(m,vs)) -> n==m && us.length==vs.length && us.zip(vs).all(fn((u,v)){ equivalent(u,v) })
     (App(f,x,_,_),App(g,y,_,_)) -> equal-expr(f,g) && equal-expr(x,y)
-    (Pi(d,x),Pi(e,y)) -> equal-expr(d,e) && equal-expr(x,y)
-    (Lam(d,x),Lam(e,y)) -> equal-expr(d,e) && equal-expr(x,y)
+    (Pi(d,x,_),Pi(e,y,_)) -> equal-expr(d,e) && equal-expr(x,y)
+    (Lam(d,x,_),Lam(e,y,_)) -> equal-expr(d,e) && equal-expr(x,y)
     (Let(d,x,b1),Let(e,y,b2)) -> equal-expr(d,e) && equal-expr(x,y) && equal-expr(b1,b2)
     (Proj(n,i,x),Proj(m,j,y)) -> n==m && i==j && equal-expr(x,y)
     _ -> False
@@ -83,8 +83,8 @@ fun occurs(e : expr, n : int) : bool
   match e
     Const(m,_) -> n == m
     App(f,x,_,_) -> occurs(f,n) || occurs(x,n)
-    Lam(a,b) -> occurs(a,n) || occurs(b,n)
-    Pi(a,b) -> occurs(a,n) || occurs(b,n)
+    Lam(a,b,_) -> occurs(a,n) || occurs(b,n)
+    Pi(a,b,_) -> occurs(a,n) || occurs(b,n)
     Let(a,x,b) -> occurs(a,n) || occurs(x,n) || occurs(b,n)
     Proj(m,_,r) -> m==n || occurs(r,n)
     _ -> False
@@ -259,7 +259,7 @@ pub fun check-nested(g : globals, ind : entry, cs : list<constructor-spec>, recs
   ensure(motives.length==recs.length,"missing nested motives")
   val domains = motives.map fn(m)
     match m.snd
-      Pi(dom,Sort(v)) -> { ensure(equivalent(v,level),"nested motive universe"); dom }
+      Pi(dom,Sort(v),_) -> { ensure(equivalent(v,level),"nested motive universe"); dom }
       _ -> throw("invalid nested motive")
   ensure(equal-expr(domains.head.unjust,root),"invalid nested root motive")
   val shapes = domains.map-indexed(fn(i,dom){
