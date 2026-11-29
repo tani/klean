@@ -226,7 +226,7 @@ fun select-option-default(none : int, some-ctor : int, args : list<suspension>,
         _ -> Nothing
     _ -> Nothing
 
-pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
       Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
@@ -234,6 +234,7 @@ pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : val
     Signed-arithmetic(op,z,k,p,m,yes,no) -> signed-arithmetic(normalize,op,z,k,p,m,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
     Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
+    Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
 pub fun in-whnf(v : value) : maybe<value>
@@ -271,6 +272,21 @@ pub fun field-from-body(g : globals, owner : int, field : int, record : value,
               _ -> Nothing
           select(definition,[],args)
         Nothing -> Nothing
+    _ -> Nothing
+
+// The two checked reductions compose when the projected field can
+// already be read from the supplied record's definition.
+fun field-from-call(g : globals, d : decl, args : list<suspension>) : <div,exn> maybe<value>
+  val arity = d.projection-arity
+  if arity<=0 then return Nothing
+  match (d.definition,args[arity - 1])
+    (Just(body),Just(record)) ->
+      fun select(t : expr) : <div,exn> maybe<value>
+        match t
+          Lam(_,rest) -> select(rest)
+          Proj(owner,field,Bound(0)) -> field-from-body(g,owner,field,record.force-value,args.drop(arity))
+          _ -> Nothing
+      select(body)
     _ -> Nothing
 
 pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : list<suspension>, from-prop : bool) : <div,exn,search> maybe<value>
