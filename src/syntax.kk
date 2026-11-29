@@ -26,6 +26,7 @@ pub type role
   Forward(height : int, target : int)
   Arithmetic(op : string, zero : int, successor : int, yes : int, no : int)
   Signed-arithmetic(op : string, zero : int, successor : int, positive : int, negative : int, yes : int, no : int)
+  Option-default(height : int, none : int, some-ctor : int)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)

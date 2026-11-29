@@ -52,6 +52,7 @@ fun decl-key(d : decl, ref-id : int -> <div|e> string) : <div|e> string
     Structure-ctor(n,k) -> "S" ++ ref-id(n) ++ k.show ++ ";"
     Eliminator(p,i,rs,k,s) -> "R" ++ p.show ++ ";" ++ i.show ++ ";" ++ k.show ++ s.show ++
                               rs.map(fn(r){ref-id(r.constructor) ++ r.fields.show ++ ";" ++ key(r.rhs)}).join ++ "."
+    Option-default(_,_,_) -> "d"
     Quotient -> "Q"
     Quotient-mk -> "M"
     Quotient-elim(c,i) -> "E" ++ ref-id(c) ++ i.show ++ ";"

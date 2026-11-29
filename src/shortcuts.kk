@@ -213,6 +213,19 @@ fun signed-arithmetic(normalize : value -> <div,exn,search> value, op : string, 
           _ -> Nothing
     _ -> Nothing
 
+// The checked match on Option can select an argument without building
+// its recursor and motive. Extra arguments still apply to the result.
+fun select-option-default(none : int, some-ctor : int, args : list<suspension>,
+                          normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  match args
+    Cons(_,Cons(x,Cons(fallback,rest))) ->
+      val (h,fields) = spine(normalize(x.force-value))
+      match (h,fields)
+        (Global(n,_),[_]) | n==none -> Just(rest.foldl(fallback.force-value,apply-value))
+        (Global(n,_),[_,y]) | n==some-ctor -> Just(rest.foldl(y.force-value,apply-value))
+        _ -> Nothing
+    _ -> Nothing
+
 pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -220,6 +233,7 @@ pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : val
     Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
     Signed-arithmetic(op,z,k,p,m,yes,no) -> signed-arithmetic(normalize,op,z,k,p,m,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
+    Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
     _ -> Nothing
 
 pub fun in-whnf(v : value) : maybe<value>
@@ -506,6 +520,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
   val d = g.fetch(n)
   match (d.role,d.definition)
     (Definition(_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (Option-default(_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -620,6 +635,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
           match d.role
             Definition(rank) -> step(rank)
             Forward(rank,_) -> step(rank)
+            Option-default(rank,_,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -641,6 +657,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
     Global(n,_) -> match g.fetch(n).role
       Definition(rank) -> rank
       Forward(rank,_) -> rank
+      Option-default(rank,_,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0

@@ -11,6 +11,7 @@ import kernel
 import shortcuts
 import inductive
 import arithmetic
+import fingerprint
 
 struct name-ref
   symbol : int
@@ -196,7 +197,7 @@ fun add-declaration(a : archive, tag : string, j : json)
   next
 
 fun remember-declaration(a : archive, next : archive, n : name-ref, tag : string, d : decl, key : maybe<checked-theorem>)
-  val g = certify-arithmetic(a,n,tag,d,next.environment)
+  val g = certify-reduction(a,n,tag,d,next.environment)
   val previous = match key
     Nothing -> a.previous
     Just(_) -> key
@@ -209,8 +210,22 @@ fun reuse-theorem(a : archive, key : maybe<checked-theorem>, n : int, d : decl) 
       if same-list(prev.params,next.params) then Just(a.environment.put(n,d)) else Nothing
     _ -> Nothing
 
-fun certify-arithmetic(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
+fun certify-option-default(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val none = builtin(a,["Option","none"])
+  val some-ctor = builtin(a,["Option","some"])
+  if digest(g,[n,none,some-ctor])!="aa3fb4df64c48f504c43fe299644e1888a8d94428e9713b1e1bb98bd0f305e21" then return Nothing
+  Just(Decl(d.params,d.signature,d.definition,Option-default(height,none,some-ctor)))
+
+fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["Option","getD"] | tag=="def" ->
+      val candidate = try{certify-option-default(a,checked,n.symbol,d)}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
       // Certification is optional. A well-typed definition can occur before
       // the standard prerequisites or use another implementation entirely.
