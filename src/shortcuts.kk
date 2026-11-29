@@ -16,25 +16,39 @@ pub struct judgments
 // An export expression ID denotes one immutable syntax node. A fresh handler
 // scopes its inferred type to the globals, universes and local context in use.
 
+// A closed expression needs no lexical context. Its type is reusable
+// throughout the current declaration and universe substitution.
+pub effect closed-typing
+  fun lookup-closed-type(id : int) : maybe<value>
+  fun store-closed-type(id : int, ty : value) : ()
+
+pub fun closed-typing-scope(action : () -> <closed-typing,div,exn,search> a) : <div,exn,search> a
+  var types : table<value> := Empty
+  with handler<closed-typing>
+    fun lookup-closed-type(id) types.probe(id)
+    fun store-closed-type(id,ty) { types := types.put(id,ty) }
+  action()
+
 pub effect typing
   fun lookup-type(id : int) : maybe<value>
   fun store-type(id : int, ty : value) : ()
 
-pub fun typing-scope(action : () -> <typing,div,exn,search> a) : <div,exn,search> a
+pub fun typing-scope(action : () -> <typing,closed-typing,div,exn,search> a) : <closed-typing,div,exn,search> a
   var types : table<value> := Empty
   with handler<typing>
     fun lookup-type(id) types.probe(id)
     fun store-type(id,ty) { types := types.put(id,ty) }
   action()
 
-pub fun shared-type(id : int, rule : () -> <typing,div,exn,search> value) : <typing,div,exn,search> value
+pub fun shared-type(id : int, closed : bool, rule : () -> <typing,closed-typing,div,exn,search> value) : <typing,closed-typing,div,exn,search> value
   with implementation
     if id<0 then return rule()
-    match lookup-type(id)
+    val cached = if closed then lookup-closed-type(id) else lookup-type(id)
+    match cached
       Just(ty) -> ty
       Nothing ->
         val ty = rule()
-        store-type(id,ty)
+        if closed then store-closed-type(id,ty) else store-type(id,ty)
         ty
   rule()
 
@@ -428,7 +442,7 @@ pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bo
 // A checked lambda already has the proposed type in this lexical scope.
 // An inconclusive comparison still checks the lambda at its new type.
 pub fun shared-check(id : int, expected : value, depth : int,
-                     rule : () -> <typing,div,exn,search> ()) : <typing,div,exn,search> ()
+                     rule : () -> <typing,closed-typing,div,exn,search> ()) : <typing,closed-typing,div,exn,search> ()
   with implementation
     if id<0 then return rule()
     match lookup-type(id)
@@ -823,13 +837,13 @@ fun same-domain(^l : expr, ^r : expr, fuel : int) : div bool
 // Read a global's checked telescope in one pass. A monomorphic constant
 // with the very same domain expression already has the required closed type.
 pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<suspension>,
-                          depth : int, s : substitution, infer : expr -> <typing,div,exn,search> value,
-                          check : (expr,value) -> <typing,div,exn,search> ()) : <typing,div,exn,search> value
+                          depth : int, s : substitution, infer : expr -> <typing,closed-typing,div,exn,search> value,
+                          check : (expr,value) -> <typing,closed-typing,div,exn,search> ()) : <typing,closed-typing,div,exn,search> value
   fun gather(t : expr, args : list<expr>) : (expr,list<expr>)
     match t
       App(f,x,_,_) -> gather(f,Cons(x,args))
       _ -> (t,args)
-  fun apply-type(ty : value, xs : list<expr>) : <typing,div,exn,search> value
+  fun apply-type(ty : value, xs : list<expr>) : <typing,closed-typing,div,exn,search> value
     xs.foldl(ty,fn(t,x){
       val (domain,body) = (ops.product-of)(g,t,depth)
       check(x,domain)
@@ -846,7 +860,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
             val arg = g.fetch(c)
             arg.params.is-empty && same-domain(arg.signature,domain,8)
           _ -> False
-      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,div,exn,search> value
+      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,closed-typing,div,exn,search> value
         match (t,xs)
           (Pi(domain,body,_),Cons(x,rest)) ->
             if !declared-at(x,domain) then check(x,evaluate(domain,bound,subst))

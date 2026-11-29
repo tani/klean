@@ -4,6 +4,7 @@ import strategy
 import kernel
 import table
 import universe
+import std/num/int64
 
 fun diverge() : <div,search> maybe<int>
   checkpoint()
@@ -74,7 +75,7 @@ fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
   val right = Const(2,[])
   fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
   val g = ax(ax(Empty,1,prop),2,prop)
-  val call = App(Lam(prop,App(Bound(2),Bound(1),42),43),left)
+  val call = App(Lam(prop,App(Bound(2),Bound(1),42,6.int64),43),left)
   fun body(t){ Lam(Pi(t,t),Lam(t,call)) }
   fun arrow(t,r){ Pi(Pi(t,t),Pi(t,r)) }
   val combine = Pi(arrow(left,left),Pi(arrow(right,if valid then right else left),left))
