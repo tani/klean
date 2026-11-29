@@ -91,11 +91,18 @@ with tempfile.TemporaryDirectory() as tmp:
     sparse = 2**63 - 1
     rows = [json.loads(meta), *({"ie": i, "sort": 0} for i in [sparse, *range(129)])]
     rows.append({"ie": 129, "app": {"fn": 31, "arg": 128}})
-    rows.append({"ie": 130, "app": {"fn": 129, "arg": sparse}})
+    rows.append({"ie": 130, "app": {"arg": sparse, "fn": 129}})
+    rows.append({"ie": 131, "app": {"fn": 130, "arg": 0, "extra": True}})
     for duplicate in (None, 31, sparse):
         extra = [] if duplicate is None else [{"ie": duplicate, "sort": 0}]
         path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
-        check(path, duplicate is None)
+        for theory in (False, True):
+            check(path, duplicate is None, theory=theory)
+
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows)
+                    + r'{"ie":132,"app":{"fn":0,"arg":1,"\u0061rg":2}}' + "\n")
+    for theory in (False, True):
+        check(path, False, diagnostic="invalid JSON record", theory=theory)
 
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"

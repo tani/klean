@@ -388,6 +388,14 @@ fun add-family(a : archive, j : json)
   a.copy(environment=g,count=a.count+cs.length+rs.length+1)
 
 pub fun record(a : archive, row : json) : <div,exn,search> archive
+  match row
+    Application-row(id,f,x) ->
+      if !a.header then throw("expected a single metadata record")
+      val e = export-application(a.expressions.fetch(f),a.expressions.fetch(x),id)
+      put-expression(a,id,e)
+    _ -> record-json(a,row)
+
+fun record-json(a : archive, row : json) : <div,exn,search> archive
   val fs = row.fields
   if !a.header then
     if fs.length!=1 then throw("expected a single metadata record")

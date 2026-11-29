@@ -121,7 +121,26 @@ static kk_ndjson__json klean_value(yyjson_val* v, kk_context_t* ctx) {
   }
 }
 
-static kk_ndjson__json klean_document(intptr_t handle, kk_context_t* ctx) {
+static kk_ndjson__json klean_document(intptr_t handle, bool applications, kk_context_t* ctx) {
   klean_reader* r = (klean_reader*)handle;
-  return klean_value(yyjson_doc_get_root(r->doc),ctx);
+  yyjson_val* row = yyjson_doc_get_root(r->doc);
+  if (applications && yyjson_obj_size(row) == 2) {
+    yyjson_val* index = yyjson_obj_get(row,"ie");
+    yyjson_val* app = yyjson_obj_get(row,"app");
+    if (yyjson_is_int(index) && yyjson_obj_size(app) == 2) {
+      yyjson_val* f = yyjson_obj_get(app,"fn");
+      yyjson_val* x = yyjson_obj_get(app,"arg");
+      if (yyjson_is_int(f) && yyjson_is_int(x)) {
+        int64_t id = yyjson_get_sint(index);
+        int64_t fn = yyjson_get_sint(f);
+        int64_t arg = yyjson_get_sint(x);
+        if (id >= 0 && fn >= 0 && arg >= 0) {
+          return kk_ndjson__new_Application_row(kk_reuse_null,0,
+            kk_integer_from_int64(id,ctx), kk_integer_from_int64(fn,ctx),
+            kk_integer_from_int64(arg,ctx), ctx);
+        }
+      }
+    }
+  }
+  return klean_value(row,ctx);
 }
