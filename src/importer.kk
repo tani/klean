@@ -219,8 +219,27 @@ fun certify-option-default(a : archive, g : globals, n : int, d : decl) : <div,e
   if digest(g,[n,none,some-ctor])!="aa3fb4df64c48f504c43fe299644e1888a8d94428e9713b1e1bb98bd0f305e21" then return Nothing
   Just(Decl(d.params,d.signature,d.definition,Option-default(height,none,some-ctor)))
 
+fun certify-integer-list-set(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val nil = builtin(a,["List","nil"])
+  val cons = builtin(a,["List","cons"])
+  val element = builtin(a,["Int"])
+  val of-nat = builtin(a,["Int","ofNat"])
+  val zero = builtin(a,["Nat","zero"])
+  val succ = builtin(a,["Nat","succ"])
+  if digest(g,[n,nil,cons,element,of-nat,zero,succ])!="8498d2e19c3fc4d1590286e17ab1e3d3dbbdb29201e9a3bf4f5c8542e62ed579" then return Nothing
+  val constructors = List-constructors(nil,cons,element,of-nat,zero,succ)
+  Just(Decl(d.params,d.signature,d.definition,Integer-list-set(height,constructors)))
+
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["Lean","Omega","IntList","set"] | tag=="def" ->
+      val candidate = try{certify-integer-list-set(a,checked,n.symbol,d)}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["Option","getD"] | tag=="def" ->
       val candidate = try{certify-option-default(a,checked,n.symbol,d)}
       match candidate

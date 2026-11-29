@@ -226,6 +226,37 @@ fun select-option-default(none : int, some-ctor : int, args : list<suspension>,
         _ -> Nothing
     _ -> Nothing
 
+// The checked equations for IntList.set either replace a head, keep a
+// head with a smaller recursive call, or right-pad an empty list.
+noinline fun set-integer-list(name : int, spec : list-constructors, args : list<suspension>,
+                     normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  val List-constructors(nil,cons,element,of-nat,z,k) = spec
+  match args
+    [list,index,item] ->
+      val i = match as-natural(normalize,index.force-value,z,k)
+        Just(number) | number>=0 -> number
+        _ -> return Nothing
+      val xs = normalize(list.force-value)
+      val (head,fields) = spine(xs)
+      val int = Ready(Global(element,[]))
+      fun cons-of(x : suspension, tail : suspension)
+        Applied(Applied(Applied(Global(cons,[Zero]),int),x),tail)
+      match (head,fields)
+        (Global(n,_),[_]) | n==nil ->
+          val base = Ready(xs)
+          val zero = Ready(Applied(Global(of-nat,[]),Ready(Natural(0,z,k))))
+          fun pad(rest : int) : div value
+            if rest==0 then cons-of(item,base)
+            else cons-of(zero,defer{pad(rest - 1)})
+          Just(pad(i))
+        (Global(n,_),[_,x,tail]) | n==cons ->
+          if i==0 then Just(cons-of(item,tail))
+          else
+            val next = Ready(Applied(Applied(Applied(Global(name,[]),tail),Ready(Natural(i - 1,z,k))),item))
+            Just(cons-of(x,next))
+        _ -> Nothing
+    _ -> Nothing
+
 pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -234,6 +265,7 @@ pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, no
     Signed-arithmetic(op,z,k,p,m,yes,no) -> signed-arithmetic(normalize,op,z,k,p,m,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
     Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
+    Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -537,6 +569,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
   match (d.role,d.definition)
     (Definition(_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Option-default(_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -652,6 +685,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Definition(rank) -> step(rank)
             Forward(rank,_) -> step(rank)
             Option-default(rank,_,_) -> step(rank)
+            Integer-list-set(rank,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
     _ -> Nothing
@@ -674,6 +708,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Definition(rank) -> rank
       Forward(rank,_) -> rank
       Option-default(rank,_,_) -> rank
+      Integer-list-set(rank,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0

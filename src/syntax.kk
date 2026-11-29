@@ -20,6 +20,14 @@ pub struct rule
   fields : int
   rhs : expr
 
+pub struct list-constructors
+  nil : int
+  cons : int
+  element : int
+  integer : int
+  zero : int
+  successor : int
+
 pub type role
   Ordinary
   Definition(height : int)
@@ -27,6 +35,7 @@ pub type role
   Arithmetic(op : string, zero : int, successor : int, yes : int, no : int)
   Signed-arithmetic(op : string, zero : int, successor : int, positive : int, negative : int, yes : int, no : int)
   Option-default(height : int, none : int, some-ctor : int)
+  Integer-list-set(height : int, constructors : list-constructors)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)
