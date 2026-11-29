@@ -58,8 +58,9 @@ below the annotation. The direct plan skips every candidate.
 `checkpoint()` marks a conversion or unfolding step.
 
 * `klean FILE.ndjson` uses shallow comparison, certified arithmetic and
-  demand-driven universe splitting. Conversion starts with a budget of 512
-  checkpoints, tries four unfolding orders, then doubles the budget. The
+  demand-driven universe splitting. Conversion tries height-ordered unfolding
+  with 4,096 checkpoints and three other orders with 512 checkpoints each.
+  After a round of cutoffs, it doubles the budgets. The
   private `cutoff` effect abandons one attempt. A completed judgment, including
   inequality, ends the search.
 * `klean --theory FILE.ndjson` uses unbounded, left-first conversion.

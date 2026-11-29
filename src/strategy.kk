@@ -89,9 +89,15 @@ pub fun conversion(action : () -> <div,exn,search> bool) : <div,exn,search> bool
     fun orders(modes : list<unfolding>) : <div,exn> bool
       match modes
         Nil -> go(budget*2)
-        Cons(order,rest) -> match attempt(order,budget,action)
-          Just(ok) -> ok
-          Nothing -> orders(rest)
+        Cons(order,rest) ->
+          // Give height-ordered unfolding more room before repeating the
+          // conversion. All four orders still receive a growing budget.
+          val allowance = match order
+            By-height -> budget*8
+            _ -> budget
+          match attempt(order,allowance,action)
+            Just(ok) -> ok
+            Nothing -> orders(rest)
     orders([By-height,Projection-first,Right-first,Left-first])
   match current-plan
     Direct -> action()
