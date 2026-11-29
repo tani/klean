@@ -243,6 +243,33 @@ pub fun in-whnf(v : value) : maybe<value>
     Local(_,_) -> Just(v)
     _ -> Nothing
 
+// A checked constructor spine already gives the expression of each field.
+pub fun field-from-body(g : globals, owner : int, field : int, record : value,
+                        outer : list<suspension>) : <div,exn> maybe<value>
+  match head-of(record)
+    Global(name,us) ->
+      val d = g.fetch(name)
+      match d.definition
+        Just(definition) ->
+          val (_,args) = spine(record)
+          fun select(t : expr, env : list<suspension>, rest : list<suspension>) : <div,exn> maybe<value>
+            match (t,rest)
+              (Lam(_,body),Cons(x,xs)) -> select(body,Cons(x,env),xs)
+              (App(_,_,_,_),[]) ->
+                fun gather(v : expr, items : list<expr>) : <div,exn> maybe<value>
+                  match v
+                    App(f,x,_,_) -> gather(f,Cons(x,items))
+                    Const(ctor,_) -> match g.fetch(owner).role
+                      Family(p,[c],0) | c==ctor ->
+                        items[p+field].map(fn(x){outer.foldl(evaluate(x,env,instance-of(d,us)),apply-value)})
+                      _ -> Nothing
+                    _ -> Nothing
+                gather(t,[])
+              _ -> Nothing
+          select(definition,[],args)
+        Nothing -> Nothing
+    _ -> Nothing
+
 pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : list<suspension>, from-prop : bool) : <div,exn,search> maybe<value>
   if from-prop then return Nothing
   fun at(t : expr, remaining : int) : <div,exn,search> maybe<value>

@@ -72,6 +72,7 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
                       _ -> Nothing
         _ -> delta()
     Projected(n,i,r) ->
+      with first-step { field-from-body(g,n,i,r,args) }
       val (head,fields) = spine(whnf(g,r,depth))
       match (g.fetch(n).role,head)
         (Family(p,[ctor],0),Global(c,_)) | c==ctor ->
