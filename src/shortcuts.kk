@@ -425,6 +425,20 @@ val structural-budget = 1024
 pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
   matching-budget(l,r,depth,structural-budget)>=0
 
+// A checked lambda already has the proposed type in this lexical scope.
+// An inconclusive comparison still checks the lambda at its new type.
+pub fun shared-check(id : int, expected : value, depth : int,
+                     rule : () -> <typing,div,exn,search> ()) : <typing,div,exn,search> ()
+  with implementation
+    if id<0 then return rule()
+    match lookup-type(id)
+      Just(actual) ->
+        if !shallow-match(expected,actual,depth) then rule()
+      Nothing ->
+        rule()
+        store-type(id,expected)
+  rule()
+
 // A structural mismatch may leave a proven application prefix. The unchecked
 // suffix includes the first argument for which the structural proof ran out.
 type prefix-check

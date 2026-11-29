@@ -83,6 +83,22 @@ fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
   val _ = declare(env,4,Decl([],left,Just(e),Definition(1)),Just(e))
   ()
 
+// A shared lambda must still be checked at each distinct expected type.
+fun shared-lambda-type(p : plan, valid : bool) : <div,exn> ()
+  with interpret(p)
+  val prop = Sort(Zero)
+  val left = Const(1,[])
+  val right = Const(2,[])
+  fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
+  val g = ax(ax(Empty,1,prop),2,prop)
+  val first = Pi(left,left)
+  val second = Pi(left,if valid then left else right)
+  val env = ax(g,3,Pi(first,Pi(second,left)))
+  val identity = Lam(left,Bound(0),42)
+  val e = App(App(Const(3,[]),identity),identity)
+  val _ = declare(env,4,Decl([],left,Just(e),Definition(1)),Just(e))
+  ()
+
 fun transparent-heads(p : plan) : <div,exn> ()
   with interpret(p)
   val t = Const(1,[])
@@ -104,6 +120,11 @@ pub fun main()
     val rejected = try { shared-contexts(p,False) }
     match rejected
       Ok(_) -> throw("reused an application under a different binder")
+      Error(_) -> ()
+    shared-lambda-type(p,True)
+    val wrong-type = try{shared-lambda-type(p,False)}
+    match wrong-type
+      Ok(_) -> throw("accepted a shared lambda at a different type")
       Error(_) -> ()
   iterations(Direct)
   iterations(Guided(By-height))

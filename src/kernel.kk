@@ -256,7 +256,8 @@ fun check(g : globals, e : expr, expected : value, env : list<suspension>, types
 
 fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,div,exn,search> ()
   match e
-    Lam(a,b,_) ->
+    Lam(a,b,id) ->
+      with shared-check(id,expected,depth)
       val (dom,cod) = product-of(g,expected,depth)
       val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
       if !equate(g,dom,evaluate(a,env,s),depth) then throw("lambda domain mismatch")
