@@ -104,6 +104,18 @@ with tempfile.TemporaryDirectory() as tmp:
     for theory in (False, True):
         check(path, False, diagnostic="invalid JSON record", theory=theory)
 
+    # These sparse keys share their low bits and differ at the end of a long trie path.
+    sparse_ids = [(n << 60) - 1 for n in (1, 2, 3, 8)]
+    rows = [json.loads(meta), {"ie": 0, "sort": 0}]
+    rows.extend({"ie": key, "sort": 0} for key in sparse_ids)
+    rows.extend({"ie": i, "app": {"fn": key, "arg": key}}
+                for i, key in enumerate(sparse_ids, 1))
+    for extra in ([], [{"ie": sparse_ids[1], "sort": 0}]):
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
+        for theory in (False, True):
+            check(path, not extra, diagnostic="duplicate table entry" if extra else None,
+                  theory=theory)
+
     # Compact and general decoding preserve binder metadata and references.
     for binder in ("lam", "forallE"):
         fields = {"name": 0, "type": 0, "body": 0, "binderInfo": "strictImplicit"}
