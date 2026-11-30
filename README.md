@@ -29,6 +29,23 @@ integration test, pass the export as the second argument to `tests/check.py`.
 python3 tests/check.py ./result/bin/klean Init.ndjson
 ```
 
+Guided checking remembers verified theorems across the export. A later
+declaration can use a dictionary entry when the type and proof expression
+IDs and the universe parameters all agree. Each declaration still has to
+register a fresh name. `--theory` checks each declaration with the direct rules.
+
+To check several exports in one process, use the batch reader.
+
+```sh
+./result/bin/klean --batch Init.ndjson Extended.ndjson
+```
+
+Batch mode reads regular files into memory and retains checked archive states
+at line boundaries. It compares each file byte for byte with the previous
+one, restores the most recent state inside their identical prefix, and
+checks the remaining records. Each result reports the number of reused
+records. The first file starts with an empty dictionary.
+
 On AArch64 Linux, three runs pinned to the same performance core with a warm
 file cache gave the following median wall times. Each run started a fresh
 process and included both reading and checking the complete export.

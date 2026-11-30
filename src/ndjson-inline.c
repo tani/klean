@@ -71,24 +71,78 @@ static bool klean_valid(yyjson_val* v, size_t depth) {
   return !yyjson_is_real(v) && !(yyjson_is_uint(v) && yyjson_get_uint(v) > INT64_MAX);
 }
 
+static bool klean_reserve_line(klean_reader* r, size_t len) {
+  if (len > SIZE_MAX - YYJSON_PADDING_SIZE) return false;
+  size_t need = (size_t)len + YYJSON_PADDING_SIZE;
+  if (r->capacity < need) {
+    char* line = realloc(r->line,need);
+    if (!line) return false;
+    r->line = line;
+    r->capacity = need;
+  }
+  return true;
+}
+
+static int klean_parse_line(klean_reader* r, size_t len) {
+  memset(r->line + len,0,YYJSON_PADDING_SIZE);
+  size_t space = yyjson_read_max_memory_usage(len, YYJSON_READ_INSITU);
+  yyjson_alc* alc = space <= sizeof(r->workspace.bytes) ? &r->pool : NULL;
+  r->doc = yyjson_read_opts(r->line,len,YYJSON_READ_INSITU,alc,NULL);
+  return r->doc && klean_valid(yyjson_doc_get_root(r->doc),0) ? 1 : -1;
+}
+
 static int klean_next(intptr_t handle) {
   klean_reader* r = (klean_reader*)handle;
   yyjson_doc_free(r->doc);
   r->doc = NULL;
   ssize_t len = getline(&r->line,&r->capacity,r->file);
   if (len < 0) return feof(r->file) && !ferror(r->file) ? 0 : -2;
-  size_t need = (size_t)len + YYJSON_PADDING_SIZE;
-  if (r->capacity < need) {
-    char* line = realloc(r->line,need);
-    if (!line) return -2;
-    r->line = line;
-    r->capacity = need;
+  if (!klean_reserve_line(r,len)) return -2;
+  return klean_parse_line(r,len);
+}
+
+// Batch mode validates and compares the same immutable byte buffer. The
+// ordinary file reader continues to read only one physical line at a time.
+static kk_std_core_types__maybe klean_read_source(intptr_t handle, kk_context_t* ctx) {
+  FILE* file = ((klean_reader*)handle)->file;
+  if (fseeko(file,0,SEEK_END) != 0) return kk_std_core_types__new_Nothing(ctx);
+  off_t size = ftello(file);
+  if (size < 0 || (uintmax_t)size >= KK_SSIZE_MAX || fseeko(file,0,SEEK_SET) != 0)
+    return kk_std_core_types__new_Nothing(ctx);
+  uint8_t* data;
+  kk_bytes_t source = size == 0 ? kk_bytes_empty() : kk_bytes_alloc_buf((kk_ssize_t)size,&data,ctx);
+  if ((size > 0 && fread(data,1,(size_t)size,file) != (size_t)size) ||
+      fgetc(file) != EOF || ferror(file)) {
+    kk_bytes_drop(source,ctx);
+    return kk_std_core_types__new_Nothing(ctx);
   }
-  memset(r->line + len,0,YYJSON_PADDING_SIZE);
-  size_t space = yyjson_read_max_memory_usage(len, YYJSON_READ_INSITU);
-  yyjson_alc* alc = space <= sizeof(r->workspace.bytes) ? &r->pool : NULL;
-  r->doc = yyjson_read_opts(r->line,len,YYJSON_READ_INSITU,alc,NULL);
-  return r->doc && klean_valid(yyjson_doc_get_root(r->doc),0) ? 1 : -1;
+  return kk_std_core_types__new_Just(kk_bytes_box(source),ctx);
+}
+
+static kk_ssize_t klean_source_next(intptr_t handle, kk_bytes_t source, kk_ssize_t offset, kk_context_t* ctx) {
+  klean_reader* r = (klean_reader*)handle;
+  kk_ssize_t size;
+  const uint8_t* bytes = kk_bytes_buf_borrow(source,&size,ctx);
+  if (offset < 0 || offset >= size) return -2;
+  const uint8_t* start = bytes + offset;
+  const uint8_t* newline = memchr(start,'\n',(size_t)(size - offset));
+  size_t len = newline ? (size_t)(newline - start) + 1 : (size_t)(size - offset);
+  yyjson_doc_free(r->doc);
+  r->doc = NULL;
+  if (!klean_reserve_line(r,len)) return -2;
+  memcpy(r->line,start,len);
+  return klean_parse_line(r,len) == 1 ? offset + (kk_ssize_t)len : -1;
+}
+
+static kk_ssize_t klean_common_prefix(kk_bytes_t left, kk_bytes_t right, kk_context_t* ctx) {
+  kk_ssize_t left_size, right_size;
+  const uint8_t* a = kk_bytes_buf_borrow(left,&left_size,ctx);
+  const uint8_t* b = kk_bytes_buf_borrow(right,&right_size,ctx);
+  const kk_ssize_t size = left_size < right_size ? left_size : right_size;
+  kk_ssize_t i = 0;
+  while (size - i >= 65536 && memcmp(a+i,b+i,65536) == 0) i += 65536;
+  while (i < size && a[i] == b[i]) ++i;
+  return i;
 }
 
 static kk_string_t klean_string(yyjson_val* v, kk_context_t* ctx) {
