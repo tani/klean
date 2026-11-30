@@ -94,6 +94,16 @@ the options above. Sharing one lexical environment for typing and evaluation
 reduced klean's median from 27.47 seconds at `4fdb186`. Before phase
 instrumentation, the same comparison measured 26.82 seconds at `e738e99`.
 
+The two pinned reference checkers can be fetched together with
+`git submodule update --init`. Nano-lean checks whether two contexts agree
+on the variables read by an expression. Sokonanoda uses those variables
+to prune the environment in its type cache and also compares closures
+before opening their bodies. These mechanisms inform klean's guided
+comparison of typed captures.
+[nano-lean inference](reference/nano-lean/src/value_checker/infer.rs) ·
+[sokonanoda inference](reference/sokonanoda/src/checker/infer.rs) ·
+[sokonanoda conversion](reference/sokonanoda/src/checker/conv.rs)
+
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. A binder captures one lexical environment for its annotation and body.
 Reading the domain evaluates the annotation in that environment. Applying the

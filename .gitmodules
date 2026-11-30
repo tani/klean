@@ -1,3 +1,6 @@
 [submodule "reference/nano-lean"]
 	path = reference/nano-lean
 	url = https://github.com/sdiehl/nano-lean
+[submodule "reference/sokonanoda"]
+	path = reference/sokonanoda
+	url = https://github.com/intgrah/sokonanoda/
