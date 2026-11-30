@@ -55,6 +55,14 @@ The ten `slow` rows with the highest CPU times give the time, tag and quoted
 declaration name. Small exports can have fewer rows. Combine `--profile`
 with `--theory` to measure the direct rules on a terminating input.
 
+Each `comparison` row gives the phase, call count and elapsed nanoseconds
+from a monotonic clock. The phases cover the outermost definitional equality
+judgment. Guided checking tries structural equality, then a common reduct of
+transparent definitions, then full conversion. Subtract successive counts to
+find how often each shortcut settled the judgment. Full conversion includes
+recursive comparisons and retries. In theory mode only full conversion runs.
+Use the ordinary invocation to benchmark verification speed.
+
 At `3baa823`, three profiled runs of the complete `Init` export had a
 median of 27.01 CPU seconds. The 42,451 theorem records accounted for
 24.02 seconds (89%). Reading, building tables and other work outside

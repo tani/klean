@@ -11,12 +11,19 @@ extern import
 extern process-micros() : ndet int64
   c "klean_process_us"
 
+extern monotonic-nanos() : ndet int64
+  c "klean_monotonic_ns"
+
 extern report(^line : string) : console ()
   c inline "fprintf(stderr,\"%s\\n\",kk_string_cbuf_borrow(#1,NULL,_ctx))"
 
 fun now-us() : <ndet,exn> int
   val time = process-micros().int
   if time<0 then throw("process CPU clock unavailable") else time
+
+fun now-ns() : <ndet,exn> int
+  val time = monotonic-nanos().int
+  if time<0 then throw("monotonic clock unavailable") else time
 
 struct group
   kind : string
@@ -43,12 +50,30 @@ fun slowest(top : list<sample>, item : sample, remaining : int) : list<sample>
 pub fun profiled-file(path : string, p : plan, compact : bool)
   var groups : list<group> := []
   var top : list<sample> := []
+  val phases = ["structural","definitions","full-conversion"]
+  var calls := vector(phases.length,0)
+  var nanos := vector(phases.length,0)
+  fun check-declaration(a : archive, row : json)
+    with handler<search>
+      val current-plan = p
+      val comparison-policy = comparison-mode-for(p,True)
+      fun checkpoint() ()
+      fun start-comparison-phase() now-ns()
+      fun finish-comparison-phase(phase,started)
+        val elapsed = now-ns() - started
+        val i = match phase
+          Structural -> 0
+          Definitions -> 1
+          Full-conversion -> 2
+        calls[i] := calls[i] + 1
+        nanos[i] := nanos[i] + elapsed
+    record-json(a,row)
   val start = now-us()
   val checked = fold-file(path,initial(),fn(a,row){
     match row
       Obj([(tag,info)]) | a.header ->
         val before = now-us()
-        val next = record(a,row,p)
+        val next = check-declaration(a,row)
         val elapsed = now-us() - before
         groups := account(groups,tag,elapsed)
         top := slowest(top,Sample(elapsed,tag,declaration-label(next,tag,info)),10)
@@ -61,6 +86,8 @@ pub fun profiled-file(path : string, p : plan, compact : bool)
   report("profile\tprocess_cpu_us\t" ++ total.show)
   report("profile\tdeclaration_us\t" ++ declarations.show)
   report("profile\tother_us\t" ++ (total - declarations).show)
+  phases.foreach-indexed fn(i,phase)
+    report("comparison\t" ++ phase ++ "\t" ++ calls[i].show ++ "\t" ++ nanos[i].show)
   groups.foreach fn(g)
     report("kind\t" ++ g.kind ++ "\t" ++ g.records.show ++ "\t" ++ g.micros.show)
   top.foreach fn(s)

@@ -42,6 +42,16 @@ def check_profile(path, *flags):
     assert {k: n for k, (n, _) in groups.items()} == kinds
     assert sum(us for _, us in groups.values()) == totals["declaration_us"]
     assert totals["process_cpu_us"] == totals["other_us"] + totals["declaration_us"]
+    phases = {row[1]: (int(row[2]), int(row[3])) for row in rows if row[0] == "comparison"}
+    assert set(phases) == {"structural", "definitions", "full-conversion"}
+    assert all(n >= 0 and ns >= 0 and (n or ns == 0) for n, ns in phases.values())
+    structural, definitions, full = (phases[name][0] for name in ("structural", "definitions", "full-conversion"))
+    if not kinds:
+        assert not (structural or definitions or full)
+    elif "--theory" in flags:
+        assert structural == definitions == 0 and full > 0
+    else:
+        assert structural > 0 and full <= definitions <= structural
     slow = [row for row in rows if row[0] == "slow"]
     assert len(slow) == min(10, sum(kinds.values()))
     times = [int(row[1]) for row in slow]

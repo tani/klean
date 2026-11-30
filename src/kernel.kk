@@ -245,8 +245,8 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     Nothing -> eta-at-head(g,l,r,depth)
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  with proven { shallow-match(l,r,depth) }
-  with proven { meet-definitions(g,l,r,depth) }
+  with proven-by(Structural) { shallow-match(l,r,depth) }
+  with proven-by(Definitions) { meet-definitions(g,l,r,depth) }
   with conversion
   convert(g,l,r,depth)
 

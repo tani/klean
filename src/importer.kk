@@ -439,7 +439,7 @@ pub fun record(a : archive, row : json, p : plan) : <div,exn> archive
       put-expression(a,id,if product then Pi(a-type,e,id) else Lam(a-type,e,id))
     _ -> interpret(p){ record-json(a,row) }
 
-fun record-json(a : archive, row : json) : <div,exn,search> archive
+pub fun record-json(a : archive, row : json) : <div,exn,search> archive
   val fs = row.fields
   if !a.header then
     if fs.length!=1 then throw("expected a single metadata record")
