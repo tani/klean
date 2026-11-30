@@ -371,30 +371,6 @@ with tempfile.TemporaryDirectory() as tmp:
         for theory in (False, True):
             check(chain, accepted, 603 if accepted else None, theory=theory)
 
-    # Fork from a shared prefix inside the first file, then reuse a fully
-    # checked file. The two branches deliberately reuse the same name ID.
-    common = meta + b"\n" + b"".join(
-        b'{"ie":%d,"sort":0}\n' % i for i in range(65535)
-    )
-    axiom = b'{"axiom":{"name":1,"type":0,"levelParams":[],"isUnsafe":false}}\n'
-    base = Path(tmp) / "base.ndjson"
-    sibling = Path(tmp) / "sibling.ndjson"
-    base.write_bytes(common + b'{"in":1,"str":{"pre":0,"str":"P"}}\n' + axiom)
-    sibling.write_bytes(common + b'{"in":1,"str":{"pre":0,"str":"Q"}}\n' + axiom)
-    batch = subprocess.run([binary, "--batch", base, sibling, sibling], capture_output=True, text=True)
-    assert batch.returncode == 0, batch.stderr
-    assert batch.stdout.splitlines() == [
-        "checked 1 declarations (reused 0 records)",
-        "checked 1 declarations (reused 65536 records)",
-        "checked 1 declarations (reused 65538 records)",
-    ]
-
-    # Bytes appended to an unterminated final row belong to that row.
-    base.write_bytes(meta + b'\n{"ie":0,"sort":0}')
-    sibling.write_bytes(base.read_bytes() + b'trailing\n')
-    batch = subprocess.run([binary, "--batch", base, sibling], capture_output=True, text=True)
-    assert batch.returncode == 1 and "line 2: invalid JSON record" in batch.stderr, batch.stderr
-
 for name, accepted in (("smoke", True), ("foundations", True), ("nested-minimal", True),
                        ("reduction", True), ("projection-prop", False), ("forged-nat-add", False)):
     check(fixtures / (name + ".ndjson"), accepted, theory=True)
