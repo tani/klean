@@ -7,6 +7,26 @@ import table
 import universe
 import std/num/int64
 
+pub struct checked-theorem
+  params : list<int>
+  type-id : int
+  proof-id : int
+
+pub alias theorem-dictionary = table<checked-theorem>
+
+// In an append-only archive, expression IDs refer to the same terms
+// throughout the run. Reuse a theorem only with the same type, proof and
+// universe parameters. A proof written at another type goes through checking.
+pub fun known-theorem(^checked : theorem-dictionary, key : checked-theorem) : div bool
+  match checked.probe(key.proof-id)
+    Just(prior) -> prior.type-id==key.type-id && prior.params==key.params
+    Nothing -> False
+
+pub fun remember-theorem(checked : theorem-dictionary, key : checked-theorem) : <div,exn> theorem-dictionary
+  match checked.probe(key.proof-id)
+    Just(_) -> checked
+    Nothing -> checked.put(key.proof-id,key)
+
 // Recursive premises of the application rules, supplied by the kernel.
 pub struct judgments
   product-of : (globals,value,int) -> <div,exn,search> (value,closure)
