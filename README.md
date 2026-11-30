@@ -69,6 +69,28 @@ median of 27.01 CPU seconds. The 42,451 theorem records accounted for
 declaration records accounted for 1.97 seconds. On the same core the
 median wall time was 26.84 seconds normally and 27.19 seconds with profiling.
 
+At `2f57b03`, the phase profiler measured the following medians over three
+checks of the same `Init` export on one core. Each run checked all 59,979
+declarations. Counts agreed across runs.
+
+| Comparison phase | Calls | Elapsed time |
+| --- | ---: | ---: |
+| Structural equality | 22,924,753 | 3.62 s |
+| Common reduct of transparent definitions | 1,638,935 | 0.38 s |
+| Full conversion | 745,459 | 14.02 s |
+
+Structural equality settled 92.85% of the judgments. Full conversion took
+most of the measured comparison time despite running on just 3.25% of them.
+Declaration checking took 27.01 CPU seconds, including 25.83 seconds for
+theorems. The alternating runs took 27.07 seconds normally and 29.14 seconds
+with profiling (median wall time).
+
+In a separate single-core comparison, klean took 26.89 seconds, the official
+Lean 4.36 checker took 35.12 seconds, and nano-lean took 4.22 seconds with
+the options above. Sharing one lexical environment for typing and evaluation
+reduced klean's median from 27.47 seconds at `4fdb186`. Before phase
+instrumentation, the same comparison measured 26.82 seconds at `e738e99`.
+
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. A binder captures one lexical environment for its annotation and body.
 Reading the domain evaluates the annotation in that environment. Applying the
