@@ -1,6 +1,5 @@
 """Exercise the native executable against lean4export files from the reference checkout."""
 import json
-from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -10,9 +9,8 @@ fixtures = Path(__file__).resolve().parents[1] / "reference/nano-lean/tests/fixt
 binary = sys.argv[1] if len(sys.argv) > 1 else "klean"
 
 
-def check(path, accepted, count=None, diagnostic=None, theory=False):
-    args = [binary, "--theory", str(path)] if theory else [binary, str(path)]
-    result = subprocess.run(args, capture_output=True, text=True, timeout=30 if theory else None)
+def check(path, accepted, count=None, diagnostic=None):
+    result = subprocess.run([binary, str(path)], capture_output=True, text=True)
     if result.returncode != (0 if accepted else 1):
         raise AssertionError(f"{path.name}: exit {result.returncode}\n{result.stderr}")
     if count is not None:
@@ -24,59 +22,6 @@ def check(path, accepted, count=None, diagnostic=None, theory=False):
     if diagnostic:
         assert diagnostic in result.stderr, result.stderr
 
-
-def check_profile(path, *flags):
-    plain_args = [flag for flag in flags if flag != "--profile"]
-    plain = subprocess.run([binary, *plain_args, str(path)], capture_output=True, text=True, timeout=30)
-    traced = subprocess.run([binary, *flags, str(path)], capture_output=True, text=True, timeout=30)
-    assert (traced.returncode, traced.stdout) == (plain.returncode, plain.stdout)
-    if plain.returncode:
-        assert traced.stderr == plain.stderr
-        return
-    assert plain.stderr == ""
-    rows = [line.split("\t") for line in traced.stderr.splitlines()]
-    totals = {row[1]: int(row[2]) for row in rows if row[0] == "profile"}
-    groups = {row[1]: (int(row[2]), int(row[3])) for row in rows if row[0] == "kind"}
-    records = [json.loads(line) for line in path.read_text().splitlines()]
-    kinds = Counter(next(iter(row)) for row in records if len(row) == 1 and "meta" not in row)
-    assert {k: n for k, (n, _) in groups.items()} == kinds
-    assert sum(us for _, us in groups.values()) == totals["declaration_us"]
-    assert totals["process_cpu_us"] == totals["other_us"] + totals["declaration_us"]
-    phases = {row[1]: (int(row[2]), int(row[3])) for row in rows if row[0] == "comparison"}
-    assert set(phases) == {"structural", "definitions", "full-conversion"}
-    assert all(n >= 0 and ns >= 0 and (n or ns == 0) for n, ns in phases.values())
-    structural, definitions, full = (phases[name][0] for name in ("structural", "definitions", "full-conversion"))
-    if not kinds:
-        assert not (structural or definitions or full)
-    elif "--theory" in flags:
-        assert structural == definitions == 0 and full > 0
-    else:
-        assert structural > 0 and full <= definitions <= structural
-    slow = [row for row in rows if row[0] == "slow"]
-    assert len(slow) == min(10, sum(kinds.values()))
-    times = [int(row[1]) for row in slow]
-    assert times == sorted(times, reverse=True)
-    assert all(len(row) == 4 and row[2] in kinds and row[3] for row in slow)
-    conversions = [row for row in rows if row[0] == "slow-conversion"]
-    assert [row[3] for row in conversions] == [row[3] for row in slow]
-    costs = [(int(n), int(ns)) for _, n, ns, _ in conversions]
-    assert all(n >= 0 and ns >= 0 and (n or ns == 0) for n, ns in costs)
-    total_calls, total_ns = phases["full-conversion"]
-    sums = sum(n for n, _ in costs), sum(ns for _, ns in costs)
-    if len(slow) == sum(kinds.values()):
-        assert sums == (total_calls, total_ns)
-    else:
-        assert sums[0] <= total_calls and sums[1] <= total_ns
-    if path.stem == "foundations":
-        assert ("inductive", '"Nat"') in {(row[2], row[3]) for row in slow}
-
-
-check_profile(fixtures / "primitives.ndjson", "--profile")
-check_profile(fixtures / "foundations.ndjson", "--profile", "--theory")
-check_profile(fixtures / "projection-prop.ndjson", "--theory", "--profile")
-for flags in (["--profile"], ["--theory", "--profile"]):
-    result = subprocess.run([binary, *flags], capture_output=True, text=True)
-    assert result.returncode == 1 and "usage: klean" in result.stderr
 
 for name, count in (("foundations", 24), ("nested-minimal", 8), ("primitives", 35), ("smoke", 6)):
     check(fixtures / (name + ".ndjson"), True, count)
@@ -122,7 +67,6 @@ with tempfile.TemporaryDirectory() as tmp:
     # Preserve physical line boundaries and the first failing line.
     meta = b'{"meta":{"format":{"version":"3.1.0"}}}'
     path.write_bytes(meta)
-    check_profile(path, "--profile")
     # Resolve a parent after following a symbolic link in the input path.
     root = Path(tmp)
     (root / "exports" / "nested").mkdir(parents=True)
@@ -157,8 +101,7 @@ with tempfile.TemporaryDirectory() as tmp:
                   br'["\u0000\b\f\n\r\t\/\\\"",null,true,false]',
                   b'[' * 2046 + b'0' + b']' * 2046):
         path.write_bytes(metadata(value))
-        for theory in (False, True):
-            check(path, True, 0, theory=theory)
+        check(path, True, 0)
     for value in (b'-9223372036854775809', b'9223372036854775808', b'01', b'-01', b'1e0',
                   br'{"\u0000":0}', br'{"\uD83D\uDE00":0,' + '"😀":1}'.encode(),
                   br'"\uD800"', br'"\uDC00"', br'"\uD800\u0041"', br'"\u12xz"', br'"\q"',
@@ -166,8 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
                   b'"raw\tcontrol"', b'[true,]', b'{"x":null,}', b'false\x00',
                   b'[' * 2047 + b'0' + b']' * 2047):
         path.write_bytes(metadata(value))
-        for theory in (False, True):
-            check(path, False, diagnostic="invalid JSON record", theory=theory)
+        check(path, False, diagnostic="invalid JSON record")
 
     # Escaped and literal names agree, including supplementary Unicode scalars.
     label = 'α中😀/"\\\U000ed800\U000ee080\U000ee0ff'
@@ -180,8 +122,7 @@ with tempfile.TemporaryDirectory() as tmp:
                  b'{"in":3,"str":{"pre":0,"str":"h"}}',
                  b'{"axiom":{"name":3,"type":1,"levelParams":[],"isUnsafe":false}}'])
     path.write_bytes(b"\n".join(rows))
-    for theory in (False, True):
-        check(path, True, 2, theory=theory)
+    check(path, True, 2)
 
     # Growing the dense page directory preserves earlier pages and sparse IDs.
     sparse = 2**63 - 1
@@ -192,13 +133,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for duplicate in (None, 31, sparse):
         extra = [] if duplicate is None else [{"ie": duplicate, "sort": 0}]
         path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
-        for theory in (False, True):
-            check(path, duplicate is None, theory=theory)
+        check(path, duplicate is None)
 
     path.write_text("".join(json.dumps(r) + "\n" for r in rows)
                     + r'{"ie":132,"app":{"fn":0,"arg":1,"\u0061rg":2}}' + "\n")
-    for theory in (False, True):
-        check(path, False, diagnostic="invalid JSON record", theory=theory)
+    check(path, False, diagnostic="invalid JSON record")
 
     # These sparse keys share their low bits and differ at the end of a long trie path.
     sparse_ids = [(n << 60) - 1 for n in (1, 2, 3, 8)]
@@ -208,9 +147,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 for i, key in enumerate(sparse_ids, 1))
     for extra in ([], [{"ie": sparse_ids[1], "sort": 0}]):
         path.write_text("".join(json.dumps(r) + "\n" for r in rows + extra))
-        for theory in (False, True):
-            check(path, not extra, diagnostic="duplicate table entry" if extra else None,
-                  theory=theory)
+        check(path, not extra, diagnostic="duplicate table entry" if extra else None)
 
     # Distinct 63-bit declaration IDs share their low eight bits.
     prop, proof, witness = sparse - 512, sparse - 256, sparse
@@ -224,9 +161,8 @@ with tempfile.TemporaryDirectory() as tmp:
                                     (proof, 2, "duplicate table entry")):
         decl = {"thm": {"name": name, "type": 1, "value": value, "levelParams": []}}
         path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, decl]))
-        for theory in (False, True):
-            check(path, diagnostic is None, 3 if diagnostic is None else None,
-                  diagnostic=diagnostic, theory=theory)
+        check(path, diagnostic is None, 3 if diagnostic is None else None,
+              diagnostic=diagnostic)
 
     # Compact and general decoding preserve binder metadata and references.
     for binder in ("lam", "forallE"):
@@ -237,33 +173,29 @@ with tempfile.TemporaryDirectory() as tmp:
             record = {binder: {**fields, **updates}, "ie": 1}
             for row in (json.dumps(record), json.dumps(record, sort_keys=True, separators=(",", ":"))):
                 path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row.encode() + b'\n')
-                for theory in (False, True):
-                    check(path, diagnostic is None, diagnostic=diagnostic, theory=theory)
+                check(path, diagnostic is None, diagnostic=diagnostic)
 
     application = b'{"app":{"arg":0,"fn":0},"ie":1}'
     for row, accepted in ((application, True), (application + b'trailing', False),
                           (application.replace(b'"arg":0', b'"arg":00'), False),
                           (application.replace(b'"arg":0', b'"arg":9223372036854775808'), False)):
         path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row)
-        for theory in (False, True):
-            check(path, accepted, 0 if accepted else None,
-                  diagnostic=None if accepted else "line 3: invalid JSON record", theory=theory)
+        check(path, accepted, 0 if accepted else None,
+              diagnostic=None if accepted else "line 3: invalid JSON record")
 
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"
     source = (fixtures / "primitives.ndjson").read_text()
     huge = 2**128 + 1
     small.write_text(source.replace(f'"{huge}"', '"3"').replace(f'"{2*huge}"', '"6"'))
-    for theory in (False, True):
-        check(small, True, 35, theory=theory)
+    check(small, True, 35)
 
     # Renaming add exercises the recursor equations without native arithmetic.
     # Both kernels must notice an off-by-one result for that same fold.
     for actual, accepted in ((6, True), (7, False)):
         small.write_text(source.replace('"str":"add"', '"str":"plus"')
                          .replace(f'"{huge}"', '"3"').replace(f'"{2*huge}"', f'"{actual}"'))
-        for theory in (False, True):
-            check(small, accepted, theory=theory)
+        check(small, accepted)
 
     # Compare an open addition with a constructor chain and with another
     # addition of the same offset. Both forms must reject an off-by-one proof.
@@ -308,8 +240,7 @@ with tempfile.TemporaryDirectory() as tmp:
             value = term("lam", dict(binder, body=refl))
             rows.append({"thm": {"name": name, "levelParams": [], "type": ty, "value": value}})
             path.write_text("".join(json.dumps(r) + "\n" for r in rows))
-            for theory in (False, True):
-                check(path, count == 5, theory=theory)
+            check(path, count == 5)
 
     # Reusing checked DAG nodes still requires the original universe binders
     # and a fresh declaration name.
@@ -327,14 +258,12 @@ with tempfile.TemporaryDirectory() as tmp:
                                    (original["name"], original["levelParams"], False)):
         decl = {"thm": dict(original, name=name, levelParams=params, all=[name])}
         path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, decl]))
-        for theory in (False, True):
-            check(path, accepted, theory=theory)
+        check(path, accepted)
 
     # The theorem type alone cannot identify the checked proof.
     bad = {"thm": dict(original, name=fresh, all=[fresh], value=original["type"])}
     path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, bad]))
-    for theory in (False, True):
-        check(path, False, theory=theory)
+    check(path, False)
 
     # Converting A600 to P requires more than one 512-step attempt in every
     # unfolding order. Both agreement and disagreement must survive the retry.
@@ -357,12 +286,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for value, accepted in ((2, True), (1, False)):
         witness = {"thm": {"name": 603, "levelParams": [], "type": prev, "value": value}}
         chain.write_text("".join(json.dumps(r) + "\n" for r in [*records, witness]))
-        for theory in (False, True):
-            check(chain, accepted, 603 if accepted else None, theory=theory)
+        check(chain, accepted, 603 if accepted else None)
 
-for name, accepted in (("smoke", True), ("foundations", True), ("nested-minimal", True),
-                       ("reduction", True), ("projection-prop", False), ("forged-nat-add", False)):
-    check(fixtures / (name + ".ndjson"), accepted, theory=True)
 if len(sys.argv) == 3:
     # lean4export 3.1.0, Lean 4.36.0, full Init including constructors and recursors.
     check(Path(sys.argv[2]), True, 59979)

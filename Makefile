@@ -17,7 +17,7 @@ YYJSON_SOURCES := $(YYJSON_DIR)/yyjson.c $(YYJSON_DIR)/yyjson.h
 
 .PHONY: all check install clean
 
-all: $(BINDIR)/klean $(BINDIR)/klean-parallel
+all: $(BINDIR)/klean
 
 $(BINDIR)/klean: $(SOURCES) $(YYJSON_SOURCES) Makefile
 	mkdir -p "$(BINDIR)"
@@ -25,10 +25,6 @@ $(BINDIR)/klean: $(SOURCES) $(YYJSON_SOURCES) Makefile
 		--ccopts="$(KLEAN_CFLAGS) $(CPPFLAGS) $(CFLAGS)" \
 		--cclinkopts="$(KLEAN_CFLAGS) $(LDFLAGS)" \
 		--builddir="$(abspath $(BUILD_DIR)/.koka)" -o "$@" klean.kk
-
-$(BINDIR)/klean-parallel: src/klean-parallel
-	mkdir -p "$(BINDIR)"
-	install -m 755 "$<" "$@"
 
 $(BINDIR)/%spec: tests/%spec.kk $(SOURCES) Makefile
 	mkdir -p "$(BINDIR)"
@@ -42,8 +38,8 @@ check: all $(BINDIR)/sha256spec $(BINDIR)/searchspec
 
 install: all
 	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 755 "$(BINDIR)/klean" "$(BINDIR)/klean-parallel" "$(DESTDIR)$(PREFIX)/bin"
+	install -m 755 "$(BINDIR)/klean" "$(DESTDIR)$(PREFIX)/bin"
 
 clean:
 	rm -rf "$(abspath $(BUILD_DIR)/.koka)" "$(abspath $(BUILD_DIR)/.koka-tests)"
-	rm -f "$(BINDIR)/klean" "$(BINDIR)/klean-parallel" "$(BINDIR)/sha256spec" "$(BINDIR)/searchspec"
+	rm -f "$(BINDIR)/klean" "$(BINDIR)/sha256spec" "$(BINDIR)/searchspec"

@@ -17,6 +17,12 @@ struct name-ref
   symbol : int
   label : string
 
+pub struct proof-job
+  label : string
+  previous : globals
+  declaration : decl
+  proof : expr
+
 pub struct archive
   header : bool
   names : pool<name-ref>
@@ -26,15 +32,17 @@ pub struct archive
   environment : globals
   nat-ctors : maybe<(int,int)>
   count : int
+  pending : list<proof-job>
 
 fun copy(a : archive, header : bool = a.header, names : pool<name-ref> = a.names,
          symbols : symbols = a.symbols, levels : table<level> = a.levels,
          expressions : pool<expr> = a.expressions, environment : globals = a.environment,
-         count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors)
-  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count)
+         count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors,
+         pending : list<proof-job> = a.pending)
+  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count,pending)
 
 pub fun initial() : <div,exn> archive
-  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,0)
+  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,0,[])
 
 fun fields(j : json) : exn list<(string,json)>
   match j
@@ -81,12 +89,12 @@ fun expr-at(a : archive, j : json)
   a.expressions.fetch(j.nat)
 
 fun put-expression(a : archive, id : int, e : expr) : <div,exn> archive
-  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count) = a
-  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,count)
+  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count,pending) = a
+  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,count,pending)
 
 fun put-name(a : archive, id : int, n : name-ref, symbols : symbols) : <div,exn> archive
-  val Archive(header,names,_,levels,expressions,environment,nat-ctors,count) = a
-  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,count)
+  val Archive(header,names,_,levels,expressions,environment,nat-ctors,count,pending) = a
+  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,count,pending)
 
 fun add-name(a : archive, id : int, tag : string, j : json)
   val parent = name-at(a,j.member("pre"))
@@ -170,16 +178,12 @@ fun unique(xs : list<int>) : bool
     Nil -> True
     Cons(x,rest) -> x > 0 && !rest.any(fn(i){i==x}) && unique(rest)
 
-pub type proof-selection
-  All-proofs
-  Proof-shard(index : int, workers : int)
+pub fun verify-proof(job : proof-job, p : plan) : <div,exn> ()
+  with try-exn-prepend(job.label)
+  with interpret(p)
+  check-declaration-proof(job.previous,job.declaration,job.proof)
 
-fun includes-proof(selection : proof-selection, ordinal : int) : bool
-  match selection
-    All-proofs -> True
-    Proof-shard(index,workers) -> ordinal % workers == index
-
-fun add-declaration(a : archive, tag : string, j : json, proofs : proof-selection)
+fun add-declaration(a : archive, tag : string, j : json)
   val n = name-at(a,j.member("name"))
   with try-exn-prepend(n.label)
   if n.symbol == 0 then throw("anonymous declaration")
@@ -202,11 +206,9 @@ fun add-declaration(a : archive, tag : string, j : json, proofs : proof-selectio
    else Ordinary
   val d = Decl(params,ty,body,reduction)
   val theorem = tag=="thm"
-  // The theorem's checked signature is available to later declarations.
-  // The worker responsible for this proof uses the same preceding environment.
-  val proof-to-check = if theorem && !includes-proof(proofs,a.count) then Nothing else rhs
-  val checked = declare(a.environment,n.symbol,d,proof-to-check,theorem)
-  val next = a.copy(environment=checked,count=a.count+1)
+  val checked = declare(a.environment,n.symbol,d,(if theorem then Nothing else rhs),theorem)
+  val pending = if theorem then Cons(Proof-job(n.label,a.environment,d,rhs.unjust),a.pending) else a.pending
+  val next = a.copy(environment=checked,count=a.count+1,pending=pending)
   with implementation { next.copy(environment=certify-reduction(a,n,tag,d,checked)) }
   next
 
@@ -433,8 +435,7 @@ fun add-family(a : archive, j : json)
           else throw("unsupported parameterized nested family")
   a.copy(environment=g,count=a.count+cs.length+rs.length+1)
 
-pub fun record(a : archive, row : json, p : plan,
-               proofs : proof-selection = All-proofs) : <div,exn> archive
+pub fun record(a : archive, row : json, p : plan) : <div,exn> archive
   with interpret(p)
   match row
     Application-row(id,f,x) ->
@@ -447,10 +448,9 @@ pub fun record(a : archive, row : json, p : plan,
       val a-type = a.expressions.fetch(domain)
       val e = a.expressions.fetch(body)
       put-expression(a,id,if product then Pi(a-type,e,id) else Lam(a-type,e,id))
-    _ -> record-json(a,row,proofs)
+    _ -> record-json(a,row)
 
-pub fun record-json(a : archive, row : json,
-                    proofs : proof-selection = All-proofs) : <div,exn,search> archive
+fun record-json(a : archive, row : json) : <div,exn,search> archive
   val fs = row.fields
   if !a.header then
     if fs.length!=1 then throw("expected a single metadata record")
@@ -467,7 +467,7 @@ pub fun record-json(a : archive, row : json,
         val e = Entry(n.symbol,Decl(ps,expr-at(a,j.member("type")),Nothing,Ordinary))
         val g = check-quotient(a.environment,e,j.member("kind").text,fn(path){builtin(a,path)})
         a.copy(environment=g,count=a.count+1)
-      _ -> add-declaration(a,tag,j,proofs)
+      _ -> add-declaration(a,tag,j)
     [p,q] ->
       val ((index,k),(tag,j)) = if p.fst == "ie" || p.fst == "in" || p.fst == "il" then (p,q) else (q,p)
       match index

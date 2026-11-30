@@ -3,7 +3,7 @@
 A native Koka checker for Lean 4 declarations in the lean4export 3.1.0 NDJSON
 format. It reads one record at a time, checks each declaration against earlier
 declarations, and prints the number accepted. Axioms are assumptions. Errors
-include the input line and, when available, the declaration name.
+during import include the input line. Proof errors identify the theorem.
 
 ```sh
 git submodule update --init reference/nano-lean
@@ -14,27 +14,18 @@ make check
 
 ## Parallel verification
 
-Build with `make` and run `./build/bin/klean-parallel 8 Init.ndjson`.
-The launcher copies the export to a private snapshot and starts the requested
-number of processes. Every process checks the declaration signatures and
-the non-theorem declarations. A theorem proof is checked by the process
-selected by its declaration ordinal modulo the number of processes. The
-launcher reports success after all processes accept the snapshot.
+Run `klean [-J N] [--] FILE.ndjson...` to check files in argument order.
+The default is one worker (`-J 1`).
+The parent reads the export once and checks declaration signatures and
+non-theorem declarations in order. It records each theorem proof with the
+environment preceding that theorem. After closing the input, it distributes
+the proofs round-robin. With one worker, the parent checks the proofs itself.
+With multiple workers, each forked process uses the inherited heap. The parent
+reports success after all proofs pass.
 
-Each proof is checked against the same prefix of declarations as in the
-serial checker. A worker can register a theorem with a checked signature
-before its proof has passed on another worker. A declaration never sees
-itself or a later declaration in its environment. Since the launcher
-requires every proof to pass, acceptance establishes validity in declaration
-order. The worker command reports how many declarations it scanned.
-
-The process implementation repeats decoding and environment construction
-in each worker. To scale to more cores, use a single ordered reader and
-pass batches of proof obligations with their persistent environment
-prefixes to a bounded thread pool. Per-thread reduction state stays local.
-On systems with multiple NUMA nodes, processes can own local environment
-copies and divide proof work among their thread pools. The batch and pool
-sizes can then follow the machine's topology and the export's workload.
+Linux initially shares inherited memory through copy-on-write. The reader
+and the forking parent run on one thread. Each worker maintains its own
+evaluation state.
 
 To reproduce the integration input, run these commands in the
 [lean4export checkout used for the test](https://github.com/leanprover/lean4export/tree/df81913eee5519d5a88ae5b0fd701b5298cc29ab).
@@ -85,62 +76,6 @@ declaration table and the existing conversion strategy.
 
 The [release performance audit](docs/release-performance.md) records the
 Init comparisons used to simplify the checker.
-
-To profile a successful check, run:
-
-```sh
-./build/bin/klean --profile Init.ndjson 2> init-profile.tsv
-```
-
-The report on stderr uses process CPU microseconds from opening the export
-through EOF. `declaration_us` measures validation and registration of
-declaration records. `other_us` includes reading, decoding, building the
-expression tables, and profiler bookkeeping. Each `kind` row gives a tag,
-record count and CPU time. An inductive block counts as one record here.
-The ten `slow` rows with the highest CPU times give the time, tag and quoted
-declaration name. Each is followed by a `slow-conversion` row with the
-number of full conversions, their total elapsed nanoseconds, and the same
-name. These rows distinguish many short conversions from a few expensive
-ones within a declaration. Small exports can have fewer rows. Combine `--profile`
-with `--theory` to measure the direct rules on a terminating input.
-
-Each `comparison` row gives the phase, call count and elapsed nanoseconds
-from a monotonic clock. The phases cover the outermost definitional equality
-judgment. Guided checking tries structural equality, then a common reduct of
-transparent definitions, then full conversion. Subtract successive counts to
-find how often each shortcut settled the judgment. Full conversion includes
-recursive comparisons and retries. In theory mode only full conversion runs.
-Use the ordinary invocation to benchmark verification speed.
-
-At `8fd0a6b`, the full `Init` run reached structural comparison 16,182,110
-times and full conversion 602,175 times. Full conversion took 11.99 s of
-elapsed time. The surrogate UTF-8 proof
-`String.fromUTF8Lossy_surrogate_append._proof_1_10` spent 0.86 s in four
-full conversions. `WellFounded.partialExtrinsicFix₃_eq_partialExtrinsicFix`
-spent 0.70 s in 14,913. The two declarations exercise different costs
-despite their similar total conversion time.
-
-At `3baa823`, three profiled runs of the complete `Init` export had a
-median of 27.01 CPU seconds. The 42,451 theorem records accounted for
-24.02 seconds (89%). Reading, building tables and other work outside
-declaration records accounted for 1.97 seconds. On the same core the
-median wall time was 26.84 seconds normally and 27.19 seconds with profiling.
-
-At `2f57b03`, the phase profiler measured the following medians over three
-checks of the same `Init` export on one core. Each run checked all 59,979
-declarations. Counts agreed across runs.
-
-| Comparison phase | Calls | Elapsed time |
-| --- | ---: | ---: |
-| Structural equality | 22,924,753 | 3.62 s |
-| Common reduct of transparent definitions | 1,638,935 | 0.38 s |
-| Full conversion | 745,459 | 14.02 s |
-
-Structural equality settled 92.85% of the judgments. Full conversion took
-most of the measured comparison time despite running on just 3.25% of them.
-Declaration checking took 27.01 CPU seconds, including 25.83 seconds for
-theorems. The alternating runs took 27.07 seconds normally and 29.14 seconds
-with profiling (median wall time).
 
 In a separate single-core comparison, klean took 26.89 seconds, the official
 Lean 4.36 checker took 35.12 seconds, and nano-lean took 4.22 seconds with
@@ -195,11 +130,8 @@ below the annotation. The direct plan skips every candidate.
   checkpoints each and double on each round. If every alternative exhausts
   its budget, the height-ordered computation resumes with a larger budget.
   A completed judgment, including inequality, ends the search.
-* `klean --theory FILE.ndjson` uses unbounded, left-first conversion.
-  It skips optional shortcuts, unfolds arithmetic definitions and considers
-  the zero and positive cases of each universe parameter. This mode can
-  diverge or exhaust resources on large inputs. It is useful for examining
-  the rules on small examples.
+
+The strategy tests exercise the direct rules on terminating inputs.
 
 During guided checking, repeated references to an exported application can
 share its inferred type and delayed NbE value. Within a declaration, a
@@ -263,4 +195,4 @@ The regression suite also requires Python 3.
 On Linux, Make defaults to GCC and passes
 `-O3 -march=native -mtune=native -flto` for C compilation and linking.
 Override `CC` or `KLEAN_CFLAGS` to use a different compiler or target.
-Run `make install` to install the executables under `PREFIX`.
+Run `make install` to install the executable under `PREFIX`.

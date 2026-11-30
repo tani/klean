@@ -10,52 +10,16 @@ pub type plan
   Direct
   Guided(order : unfolding)
 
-pub type comparison-phase
-  Structural
-  Definitions
-  Full-conversion
-
-pub type comparison-mode
-  Direct-comparison
-  Guided-comparison
-  Timed-direct
-  Timed-guided
-
-pub fun comparison-mode-for(p : plan, timed : bool = False) : comparison-mode
-  match p
-    Direct -> if timed then Timed-direct else Direct-comparison
-    Guided(_) -> if timed then Timed-guided else Guided-comparison
-
 // Kernel rules request work and may offer a sufficient test for equality.
 pub effect search
   val current-plan : plan
-  val comparison-policy : comparison-mode
   fun checkpoint() : ()
-  fun start-comparison-phase() : int
-  fun finish-comparison-phase(phase : comparison-phase, started : int) : ()
 
 pub fun interpret(p : plan, action : () -> <search|e> a) : e a
   with handler<search>
     val current-plan = p
-    val comparison-policy = comparison-mode-for(p)
     fun checkpoint() ()
-    fun start-comparison-phase() 0
-    fun finish-comparison-phase(_,_) ()
   action()
-
-inline fun during(phase : comparison-phase, action : () -> <search|e> a) : <search|e> a
-  val started = start-comparison-phase()
-  val result = action()
-  finish-comparison-phase(phase,started)
-  result
-
-// Select the proof and its observer together. Ordinary comparison never
-// dispatches a clock operation.
-pub inline fun proven-by(phase : comparison-phase, test : () -> <search|e> bool, rule : () -> <search|e> bool) : <search|e> bool
-  match comparison-policy
-    Guided-comparison -> test() || rule()
-    Timed-guided -> during(phase,test) || rule()
-    _ -> rule()
 
 // In "with implementation { fast }", Koka passes the following rule as the
 // last, delayed argument. Direct interprets only that rule.
@@ -108,9 +72,6 @@ fun attempt(order : unfolding, budget : int, action : () -> <div,exn,search> a) 
   var left := budget
   with handler<search>
     val current-plan = Guided(order)
-    val comparison-policy = Guided-comparison
-    fun start-comparison-phase() 0
-    fun finish-comparison-phase(_,_) ()
     fun checkpoint()
       left := left - 1
       if left <= 0 then exhausted()
@@ -140,9 +101,6 @@ fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
   var left := alternate * 8
   with handler<search>
     val current-plan = Guided(By-height)
-    val comparison-policy = Guided-comparison
-    fun start-comparison-phase() 0
-    fun finish-comparison-phase(_,_) ()
     fun checkpoint()
       left := left - 1
       if left<=0 then
@@ -154,8 +112,6 @@ fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
 // A completed negative judgment is final too. At a budget boundary, test
 // the other orders while keeping the height-ordered computation suspended.
 pub fun conversion(action : () -> <div,exn,search> bool) : <div,exn,search> bool
-  match comparison-policy
-    Direct-comparison -> action()
-    Guided-comparison -> height-ordered(action)
-    Timed-direct -> during(Full-conversion,action)
-    Timed-guided -> during(Full-conversion){ height-ordered(action) }
+  match current-plan
+    Direct -> action()
+    Guided(_) -> height-ordered(action)

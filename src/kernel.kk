@@ -244,8 +244,8 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     Nothing -> eta-at-head(g,l,r,depth)
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  with proven-by(Structural) { shallow-match(l,r,depth) }
-  with proven-by(Definitions) { meet-definitions(g,l,r,depth) }
+  with proven { shallow-match(l,r,depth) }
+  with proven { meet-definitions(g,l,r,depth) }
   with conversion
   convert(g,l,r,depth)
 
@@ -329,6 +329,11 @@ fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
     Product(b) ->
       val dom = b.domain-of
       Pi(quote(g,dom,depth),quote(g,open-body(b,Ready(Local(depth,dom))),depth+1))
+
+pub fun check-declaration-proof(g : globals, d : decl, proof : expr) : <div,exn,search> ()
+  with declaration-typing-scope
+  val s = d.params.map(fn(i){ (i,Param(i)) })
+  check(g,proof,evaluate(d.signature,[],s),[],0,s)
 
 pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn,search> globals
   with declaration-typing-scope

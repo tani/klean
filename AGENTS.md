@@ -7,7 +7,7 @@
 
 Keep the NbE evaluator in `src/nbe.kk` and the typing and conversion rules in `src/kernel.kk` functional. Write each rule so that removing its shortcut annotations leaves the complete derivation. The rule may recurse indefinitely. Keep fuel, retry order, and cutoff handling in `src/strategy.kk`, where the `search` handler can interpret the same computation in either mode.
 
-Implement kernel shortcuts in `src/shortcuts.kk`. At the point of use, write `with … { candidate }` above the ordinary rule. Keep work needed only by the candidate inside that delayed block so `Direct` (`--theory`) can skip it entirely. Choose the combinator by what the candidate establishes:
+Implement kernel shortcuts in `src/shortcuts.kk`. At the point of use, write `with … { candidate }` above the ordinary rule. Keep work needed only by the candidate inside that delayed block so the internal `Direct` test strategy can skip it entirely. Choose the combinator by what the candidate establishes:
 
 - `with proven` supplies a sufficient proof. A false test leaves the judgment open.
 - `with known` supplies a definitive result. `Just(False)` settles a Boolean judgment, while `Nothing` runs the rule.
