@@ -397,6 +397,53 @@ noinline fun tidy-constraint(spec : constraint-normalization, args : list<suspen
       _ -> Nothing
     _ -> Nothing
 
+effect partial-data
+  final ctl neutral-data() : a
+
+struct interval
+  lower : maybe<int>
+  upper : maybe<int>
+
+fun scale-interval(k : int, c : interval) : interval
+  if k==0 then match (c.lower,c.upper)
+    (Just(l),Just(u)) | u<l -> c
+    _ -> Interval(Just(0),Just(0))
+  else
+    fun scale(n){ k*n }
+    if k>0 then Interval(c.lower.map(scale),c.upper.map(scale))
+           else Interval(c.upper.map(scale),c.lower.map(scale))
+
+// The checked definition adds each pair of scaled endpoints. Either
+// missing endpoint makes the sum unbounded on that side.
+noinline fun combine-constraints(layout : interval-layout, args : list<suspension>,
+                                 normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+  val Interval-layout(pair,none,some-ctor,ty,p,m,z,k) = layout
+  fun integer(x) : <div,exn,search,partial-data> int
+    match as-integer(normalize,x,z,k,p,m)
+      Just(i) -> i
+      Nothing -> neutral-data()
+  fun bound(x) : <div,exn,search,partial-data> maybe<int>
+    match spine(normalize(x.force-value))
+      (Global(n,_),[_]) | n==none -> Nothing
+      (Global(n,_),[_,i]) | n==some-ctor -> Just(integer(i))
+      _ -> neutral-data()
+  fun interval-of(x) : <div,exn,search,partial-data> interval
+    match spine(normalize(x.force-value))
+      (Global(n,_),[lo,hi]) | n==pair -> Interval(bound(lo),bound(hi))
+      _ -> neutral-data()
+  fun add(l,r)
+    val t = Ready(Global(ty,[]))
+    match (l,r)
+      (Just(i),Just(j)) -> Applied(Applied(Global(some-ctor,[Zero]),t),Ready(signed-literal(i+j,z,k,p,m)))
+      _ -> Applied(Global(none,[Zero]),t)
+  with final ctl neutral-data() Nothing
+  match args
+    [a,x,b,y] ->
+      val l = scale-interval(integer(a),interval-of(x))
+      val r = scale-interval(integer(b),interval-of(y))
+      Just(Applied(Applied(Global(pair,[]),Ready(add(l.lower,r.lower))),Ready(add(l.upper,r.upper))))
+    _ -> Nothing
+
 pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
@@ -409,6 +456,7 @@ pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : li
     Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
     List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
     List-zip-all(_,nil,cons,none,some-ctor) -> zip-all-lists(name,us,nil,cons,none,some-ctor,args,normalize)
+    Constraint-combination(_,layout) -> combine-constraints(layout,args,normalize)
     Tidy-constraint(_,spec) -> tidy-constraint(spec,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
@@ -740,6 +788,7 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-zip-all(_,_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
+    (Constraint-combination(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Tidy-constraint(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
@@ -860,6 +909,7 @@ fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
             Integer-list-query(rank,_,_,_) -> step(rank)
             List-recursion(rank,_,_,_) -> step(rank)
             List-zip-all(rank,_,_,_,_) -> step(rank)
+            Constraint-combination(rank,_) -> step(rank)
             Tidy-constraint(rank,_) -> step(rank)
             _ -> Nothing
         Nothing -> Nothing
@@ -887,6 +937,7 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Integer-list-query(rank,_,_,_) -> rank
       List-recursion(rank,_,_,_) -> rank
       List-zip-all(rank,_,_,_,_) -> rank
+      Constraint-combination(rank,_) -> rank
       Tidy-constraint(rank,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0

@@ -290,6 +290,22 @@ fun certify-list-zip-all(a : archive, g : globals, n : int, d : decl) : <div,exn
   if checked!="2e5022b3a8e07970616b66ada421de9c410600d3137c4dcb8992337cd8574d73" then return Nothing
   Just(Decl(d.params,d.signature,d.definition,List-zip-all(height,nil,cons,none,some-ctor)))
 
+fun certify-constraint-combination(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
+  val height = match d.role
+    Definition(rank) -> rank
+    _ -> return Nothing
+  val pair = builtin(a,["Lean","Omega","Constraint","mk"])
+  val none = builtin(a,["Option","none"])
+  val some-ctor = builtin(a,["Option","some"])
+  val integer = builtin(a,["Int"])
+  val positive = builtin(a,["Int","ofNat"])
+  val negative = builtin(a,["Int","negSucc"])
+  val zero = builtin(a,["Nat","zero"])
+  val succ = builtin(a,["Nat","succ"])
+  if digest(g,[n,pair,none,some-ctor,integer,positive,negative,zero,succ])!="1628bba57be897e88f8a54cfc85800862ded4aaaf4ca423548d9c5cdca88cddb" then return Nothing
+  val layout = Interval-layout(pair,none,some-ctor,integer,positive,negative,zero,succ)
+  Just(Decl(d.params,d.signature,d.definition,Constraint-combination(height,layout)))
+
 fun certify-constraint-normalization(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
   val height = match d.role
     Definition(rank) -> rank
@@ -320,6 +336,11 @@ fun certify-constraint-normalization(a : archive, g : globals, n : int, d : decl
 
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
+    ["Lean","Omega","Constraint","combo"] | tag=="def" ->
+      val candidate = try{certify-constraint-combination(a,checked,n.symbol,d)}
+      match candidate
+        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
+        _ -> checked
     ["Lean","Omega","tidy?"] | tag=="def" ->
       val candidate = try{certify-constraint-normalization(a,checked,n.symbol,d)}
       match candidate

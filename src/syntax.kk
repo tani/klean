@@ -32,6 +32,16 @@ pub type integer-list-query
   Leading
   Gcd
 
+pub struct interval-layout
+  pair : int
+  none : int
+  some-ctor : int
+  integer : int
+  positive : int
+  negative : int
+  zero : int
+  successor : int
+
 pub struct constraint-normalization
   integers : list-constructors
   negative : int
@@ -55,6 +65,7 @@ pub type role
   Integer-list-query(height : int, query : integer-list-query, constructors : list-constructors, negative : int)
   List-recursion(height : int, maps : bool, nil : int, cons : int)
   List-zip-all(height : int, nil : int, cons : int, none : int, some-ctor : int)
+  Constraint-combination(height : int, layout : interval-layout)
   Tidy-constraint(height : int, normalization : constraint-normalization)
   Quotient
   Quotient-mk
