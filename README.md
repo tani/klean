@@ -219,18 +219,25 @@ operations use a fast path when the SHA-256 fingerprint of the reachable
 declaration graph matches its Lean 4.36.0 implementation. Other definitions
 reduce through their checked bodies.
 
-The kernel and universe rules are functional Koka. The file reader uses
-yyjson to decode one physical line at a time in a reusable buffer. Both modes
-reject duplicate keys, invalid UTF-8 and malformed trailing data. The final
-record may end at EOF. A producer using yyjson can append the NDJSON line
-separator with `YYJSON_WRITE_NEWLINE_AT_END`. Koka computes SHA-256 over
-the UTF-8 bytes of the canonical declaration encoding. Three alternating
-single-core runs of the complete export had a median of 23.65 s with
-OpenSSL at `3aa21e6` and 24.32 s with Koka SHA-256 at `39ddfef`.
+The kernel, universe rules, and NDJSON decoder are written in Koka. The
+standard synchronous file API reads the regular file into one buffer. The
+decoder walks that buffer in order and passes each row to the kernel.
+Guided mode reads the standard lean4export layouts for `app`, `lam`, and
+`forallE` directly into Koka expression rows. Other records, including
+equivalent spellings with reordered or escaped keys, go through the integer-only JSON
+decoder. Theory mode uses that decoder for every row. Both paths validate
+the entire line. Errors report the physical line number, including duplicate
+keys after unescaping, invalid UTF-8, and trailing data. The final record
+may end at EOF.
+
+Koka computes SHA-256 over the UTF-8 bytes of the canonical declaration
+encoding. Three alternating single-core runs of the complete export had a
+median of 23.65 s with OpenSSL at `3aa21e6` and 24.32 s with Koka SHA-256
+at `39ddfef`.
 The regression suite reads fixtures from the nano-lean checkout.
 
 Enter the development shell with `nix develop path:.`. Inside it, build with
-`(cd src && koka --builddir=../.koka --cclib=yyjson -o ../klean klean.kk)`.
+`(cd src && koka --builddir=../.koka -o ../klean klean.kk)`.
 
 On Linux, `nix build path:.` trains Clang's profile-guided optimizer on the
 reference checkout's small NDJSON fixtures and uses the profile for the

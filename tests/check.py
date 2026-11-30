@@ -123,6 +123,12 @@ with tempfile.TemporaryDirectory() as tmp:
     meta = b'{"meta":{"format":{"version":"3.1.0"}}}'
     path.write_bytes(meta)
     check_profile(path, "--profile")
+    # Resolve a parent after following a symbolic link in the input path.
+    root = Path(tmp)
+    (root / "exports" / "nested").mkdir(parents=True)
+    (root / "link").symlink_to(root / "exports" / "nested")
+    (root / "exports" / "input.ndjson").write_bytes(meta)
+    check(root / "link" / ".." / "input.ndjson", True, 0)
     for invalid in (b'', b'{', b'{} {}', b'{} trailing', b'{"ie":0,"sort":0,"sort":0}',
                     b'{"unknown":{"k":0,"k":1}}', b'{"bad":"\xff"}',
                     b'{"ie":9223372036854775808,"sort":0}', b'{"ie":1.5,"sort":0}'):
@@ -142,6 +148,40 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_text('{"meta":{"format":{"version":"3.1.0"},"extra":{' + fields
                     + r',"\u00780":1}}}' + "\n")
     check(path, False, diagnostic="line 1")
+
+    # Extra metadata still obeys the export's integer range and Unicode grammar.
+    def metadata(value):
+        return b'{"meta":{"format":{"version":"3.1.0"},"extra":' + value + b'}}'
+
+    for value in (b'-9223372036854775808', b'9223372036854775807', b'-0',
+                  br'["\u0000\b\f\n\r\t\/\\\"",null,true,false]',
+                  b'[' * 2046 + b'0' + b']' * 2046):
+        path.write_bytes(metadata(value))
+        for theory in (False, True):
+            check(path, True, 0, theory=theory)
+    for value in (b'-9223372036854775809', b'9223372036854775808', b'01', b'-01', b'1e0',
+                  br'{"\u0000":0}', br'{"\uD83D\uDE00":0,' + '"😀":1}'.encode(),
+                  br'"\uD800"', br'"\uDC00"', br'"\uD800\u0041"', br'"\u12xz"', br'"\q"',
+                  b'"\xc0\x80"', b'"\xed\xa0\x80"', b'"\xf4\x90\x80\x80"', b'"\xe2\x82"',
+                  b'"raw\tcontrol"', b'[true,]', b'{"x":null,}', b'false\x00',
+                  b'[' * 2047 + b'0' + b']' * 2047):
+        path.write_bytes(metadata(value))
+        for theory in (False, True):
+            check(path, False, diagnostic="invalid JSON record", theory=theory)
+
+    # Escaped and literal names agree, including scalars reserved by QUTF-8.
+    label = 'α中😀/"\\\U000ed800\U000ee080\U000ee0ff'
+    rows = [meta, b'{"ie":0,"sort":0}']
+    for i, escaped in ((1, True), (2, False)):
+        rows.append(json.dumps({"in": i, "str": {"pre": 0, "str": label}},
+                               ensure_ascii=escaped).encode())
+    rows.extend([b'{"axiom":{"name":1,"type":0,"levelParams":[],"isUnsafe":false}}',
+                 b'{"ie":1,"const":{"name":2,"us":[]}}',
+                 b'{"in":3,"str":{"pre":0,"str":"h"}}',
+                 b'{"axiom":{"name":3,"type":1,"levelParams":[],"isUnsafe":false}}'])
+    path.write_bytes(b"\n".join(rows))
+    for theory in (False, True):
+        check(path, True, 2, theory=theory)
 
     # Growing the dense page directory preserves earlier pages and sparse IDs.
     sparse = 2**63 - 1
@@ -194,10 +234,20 @@ with tempfile.TemporaryDirectory() as tmp:
         for updates, diagnostic in (({}, None),
                                     ({"binderInfo": "unknown"}, "invalid binder information"),
                                     ({"name": 1}, "undefined index")):
-            row = json.dumps({binder: {**fields, **updates}, "ie": 1})
-            path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row.encode() + b'\n')
-            for theory in (False, True):
-                check(path, diagnostic is None, diagnostic=diagnostic, theory=theory)
+            record = {binder: {**fields, **updates}, "ie": 1}
+            for row in (json.dumps(record), json.dumps(record, sort_keys=True, separators=(",", ":"))):
+                path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row.encode() + b'\n')
+                for theory in (False, True):
+                    check(path, diagnostic is None, diagnostic=diagnostic, theory=theory)
+
+    application = b'{"app":{"arg":0,"fn":0},"ie":1}'
+    for row, accepted in ((application, True), (application + b'trailing', False),
+                          (application.replace(b'"arg":0', b'"arg":00'), False),
+                          (application.replace(b'"arg":0', b'"arg":9223372036854775808'), False)):
+        path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row)
+        for theory in (False, True):
+            check(path, accepted, 0 if accepted else None,
+                  diagnostic=None if accepted else "line 3: invalid JSON record", theory=theory)
 
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"
