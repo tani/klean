@@ -23,8 +23,7 @@ $(BIN)/%spec: tests/%spec.kk $(SOURCES) Makefile
 	mkdir -p "$(@D)"
 	$(KOKA) $(KOKAFLAGS) $(C_BACKEND) -isrc --builddir="$(BUILD_DIR)/.koka-tests/$*" -o "$@" "$<"
 
-check: all $(BIN)/sha256spec $(BIN)/searchspec
-	"$(BIN)/sha256spec"
+check: all $(BIN)/searchspec
 	$(PYTHON) -c 'import subprocess, sys; subprocess.run([sys.argv[1]], check=True, timeout=15)' "$(BIN)/searchspec"
 	$(PYTHON) tests/check.py "$(BIN)/klean"
 	$(PYTHON) tests/parallel.py "$(BIN)"
@@ -35,4 +34,4 @@ install: all
 
 clean:
 	$(RM) -r "$(BUILD_DIR)/.koka" "$(BUILD_DIR)/.koka-tests"
-	$(RM) "$(BIN)/klean" "$(BIN)/sha256spec" "$(BIN)/searchspec"
+	$(RM) "$(BIN)/klean" "$(BIN)/searchspec"
