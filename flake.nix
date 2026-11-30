@@ -20,12 +20,12 @@
             version = "0.1.0";
             src = ./src;
 
-            nativeBuildInputs = [ pkgs.koka ];
+            nativeBuildInputs = [ pkgs.koka pkgs.clang ];
             buildInputs = [ pkgs.yyjson pkgs.openssl ];
 
             buildPhase = ''
               runHook preBuild
-              koka --cclib='yyjson;crypto' -O3 -o klean klean.kk
+              koka --cc=clang --cclib='yyjson;crypto' -O3 -o klean klean.kk
               runHook postBuild
             '';
 
