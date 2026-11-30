@@ -16,43 +16,30 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           linux = pkgs.stdenv.hostPlatform.isLinux;
-          llvm = pkgs.llvmPackages;
-          cc = llvm.clang.override { inherit (llvm) bintools; };
-          stdenv = if linux then pkgs.overrideCC pkgs.stdenv cc else pkgs.stdenv;
-          fixtures = ./reference/nano-lean/tests/fixtures;
-          train = linux && builtins.pathExists (fixtures + "/reduction.ndjson");
-          trainingInputs = map (name: fixtures + "/${name}.ndjson") [
-            "foundations" "inductive-boundaries" "primitives" "reduction"
-            "theorem-reduction" "valid-deep-sparse-scope"
-          ];
-          klean = stdenv.mkDerivation {
+          gccFlags = pkgs.lib.optionalString linux "-O3 -march=native -mtune=native -flto";
+          klean = pkgs.stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
             src = ./src;
 
-            nativeBuildInputs = [ pkgs.koka ] ++ pkgs.lib.optional train llvm.llvm;
+            nativeBuildInputs = [ pkgs.koka pkgs.makeWrapper ];
             buildInputs = [ pkgs.yyjson ];
-            env.NIX_CFLAGS_COMPILE = pkgs.lib.optionalString linux "-flto=thin";
+            preferLocalBuild = linux;
+            allowSubstitutes = !linux;
 
             buildPhase = ''
               runHook preBuild
-              compile() { koka --cc="$CC" --cclib=yyjson -O3 "$@" klean.kk; }
-              ${pkgs.lib.optionalString train ''
-                NIX_CFLAGS_COMPILE="$NIX_CFLAGS_COMPILE -fprofile-generate" \
-                  compile --builddir=.training -o trainer
-                for input in ${builtins.concatStringsSep " " (map (p: "${p}") trainingInputs)}; do
-                  LLVM_PROFILE_FILE="$PWD/%m.profraw" ./trainer "$input"
-                done
-                llvm-profdata merge -o klean.profdata *.profraw
-                NIX_CFLAGS_COMPILE+=" -fprofile-use=$PWD/klean.profdata"
-              ''}
-              compile -o klean
+              ${pkgs.lib.optionalString linux "export NIX_ENFORCE_NO_NATIVE=0"}
+              koka -O3 --cc="$CC" --ccopts="${gccFlags}" --cclinkopts="${gccFlags}" \
+                --cclib=yyjson -o klean klean.kk
               runHook postBuild
             '';
 
             installPhase = ''
               runHook preInstall
               install -Dm755 klean "$out/bin/klean"
+              install -Dm755 klean-parallel "$out/bin/klean-parallel"
+              wrapProgram "$out/bin/klean-parallel" --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.coreutils ]}
               runHook postInstall
             '';
 
@@ -80,6 +67,7 @@
           '';
           kernel = pkgs.runCommand "klean-regression" {} ''
             ${pkgs.python3}/bin/python ${self}/tests/check.py ${self.packages.${system}.klean}/bin/klean
+            ${pkgs.python3}/bin/python ${self}/tests/parallel.py ${self.packages.${system}.klean}/bin
             touch "$out"
           '';
         });
