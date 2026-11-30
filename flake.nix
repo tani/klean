@@ -18,7 +18,7 @@
           linux = pkgs.stdenv.hostPlatform.isLinux;
           runtimeLibs = pkgs.lib.makeLibraryPath [ pkgs.openssl pkgs.glibc pkgs.stdenv.cc.cc.lib ];
           linkTimeOptions = pkgs.lib.optionalString linux
-            "--ccopts=-flto=thin --cclinkopts='-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs}'";
+            "--ccopts='-flto=thin -fomit-frame-pointer' --cclinkopts='-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs}'";
           klean = pkgs.stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
