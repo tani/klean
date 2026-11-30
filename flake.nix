@@ -25,7 +25,7 @@
 
             buildPhase = ''
               runHook preBuild
-              koka --cclib='yyjson;crypto' -O2 -o klean klean.kk
+              koka --cclib='yyjson;crypto' -O3 -o klean klean.kk
               runHook postBuild
             '';
 
