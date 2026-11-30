@@ -244,7 +244,6 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     Nothing -> eta-at-head(g,l,r,depth)
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
-  with proven { shallow-match(l,r,depth) }
   with conversion
   convert(g,l,r,depth)
 
