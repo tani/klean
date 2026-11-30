@@ -21,7 +21,7 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
       fun delta()
         with implementation { d.definition.map(fn(body){ beta-spine(body,args,instance-of(d,us)) }) }
         d.definition.map(fn(body){ applied(evaluate(body,[],instance-of(d,us)),args) })
-      with first-step { head-step(g,n,us,d,args,fn(x){whnf(g,x,depth)}) }
+      with first-step { head-step(g,n,d,args,fn(x){whnf(g,x,depth)}) }
       match d.role
         Quotient-elim(ctor,idx) -> match args[idx]
           Nothing -> Nothing

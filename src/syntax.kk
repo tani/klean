@@ -20,52 +20,12 @@ pub struct rule
   fields : int
   rhs : expr
 
-pub struct list-constructors
-  nil : int
-  cons : int
-  element : int
-  integer : int
-  zero : int
-  successor : int
-
-pub type integer-list-query
-  Leading
-  Gcd
-
-pub struct interval-layout
-  pair : int
-  none : int
-  some-ctor : int
-  integer : int
-  positive : int
-  negative : int
-  zero : int
-  successor : int
-
-pub struct constraint-normalization
-  integers : list-constructors
-  negative : int
-  product : int
-  pair : int
-  none : int
-  some-ctor : int
-  negate : int
-  divide : int
-  scale-coefficients : int
-  divide-coefficients : int
-
 pub type role
   Ordinary
   Definition(height : int)
   Forward(height : int, target : int)
   Arithmetic(op : string, zero : int, successor : int, yes : int, no : int)
   Signed-arithmetic(op : string, zero : int, successor : int, positive : int, negative : int, yes : int, no : int)
-  Option-default(height : int, none : int, some-ctor : int)
-  Integer-list-set(height : int, constructors : list-constructors)
-  Integer-list-query(height : int, query : integer-list-query, constructors : list-constructors, negative : int)
-  List-recursion(height : int, maps : bool, nil : int, cons : int)
-  Constraint-combination(height : int, layout : interval-layout)
-  Tidy-constraint(height : int, normalization : constraint-normalization)
   Quotient
   Quotient-mk
   Quotient-elim(ctor : int, major-index : int)

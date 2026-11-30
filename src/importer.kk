@@ -11,7 +11,6 @@ import kernel
 import shortcuts
 import inductive
 import arithmetic
-import fingerprint
 
 struct name-ref
   symbol : int
@@ -212,137 +211,8 @@ fun add-declaration(a : archive, tag : string, j : json)
   with implementation { next.copy(environment=certify-reduction(a,n,tag,d,checked)) }
   next
 
-fun certify-option-default(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val none = builtin(a,["Option","none"])
-  val some-ctor = builtin(a,["Option","some"])
-  if digest(g,[n,none,some-ctor])!="aa3fb4df64c48f504c43fe299644e1888a8d94428e9713b1e1bb98bd0f305e21" then return Nothing
-  Just(Decl(d.params,d.signature,d.definition,Option-default(height,none,some-ctor)))
-
-fun certify-integer-list-set(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val nil = builtin(a,["List","nil"])
-  val cons = builtin(a,["List","cons"])
-  val element = builtin(a,["Int"])
-  val of-nat = builtin(a,["Int","ofNat"])
-  val zero = builtin(a,["Nat","zero"])
-  val succ = builtin(a,["Nat","succ"])
-  if digest(g,[n,nil,cons,element,of-nat,zero,succ])!="8498d2e19c3fc4d1590286e17ab1e3d3dbbdb29201e9a3bf4f5c8542e62ed579" then return Nothing
-  val constructors = List-constructors(nil,cons,element,of-nat,zero,succ)
-  Just(Decl(d.params,d.signature,d.definition,Integer-list-set(height,constructors)))
-
-fun certify-integer-list-query(a : archive, g : globals, n : int, d : decl, op : string) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val nil = builtin(a,["List","nil"])
-  val cons = builtin(a,["List","cons"])
-  val element = builtin(a,["Int"])
-  val positive = builtin(a,["Int","ofNat"])
-  val negative = builtin(a,["Int","negSucc"])
-  val zero = builtin(a,["Nat","zero"])
-  val succ = builtin(a,["Nat","succ"])
-  val certificate = digest(g,[n,nil,cons,element,positive,negative,zero,succ])
-  val expected = if op=="leading" then
-    "e4cc9516a6dc70b8c11b4abc40505c4d502fb7cb334a0b88d198361d2585c9f5"
-  else
-    "1f64b57332a49f27a299191058b91fd1557150bf5117d937a4c08e6b6cbb359a"
-  if certificate!=expected then return Nothing
-  val constructors = List-constructors(nil,cons,element,positive,zero,succ)
-  val query = if op=="leading" then Leading else Gcd
-  Just(Decl(d.params,d.signature,d.definition,Integer-list-query(height,query,constructors,negative)))
-
-fun certify-list-recursion(a : archive, g : globals, n : int, d : decl, maps : bool) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val nil = builtin(a,["List","nil"])
-  val cons = builtin(a,["List","cons"])
-  val checked = digest(g,[n,nil,cons])
-  val expected = if maps then "88e8a078b508dfe37113a381a5570e2073553c63bb4e670e75bcf0a57a173a1a" else "9c1f3636812bf764fbf9bb6724fe297b1f7d5fbf1f89cde21ffc3fa4e540f735"
-  if checked!=expected then return Nothing
-  Just(Decl(d.params,d.signature,d.definition,List-recursion(height,maps,nil,cons)))
-
-fun certify-constraint-combination(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val pair = builtin(a,["Lean","Omega","Constraint","mk"])
-  val none = builtin(a,["Option","none"])
-  val some-ctor = builtin(a,["Option","some"])
-  val integer = builtin(a,["Int"])
-  val positive = builtin(a,["Int","ofNat"])
-  val negative = builtin(a,["Int","negSucc"])
-  val zero = builtin(a,["Nat","zero"])
-  val succ = builtin(a,["Nat","succ"])
-  if digest(g,[n,pair,none,some-ctor,integer,positive,negative,zero,succ])!="1628bba57be897e88f8a54cfc85800862ded4aaaf4ca423548d9c5cdca88cddb" then return Nothing
-  val layout = Interval-layout(pair,none,some-ctor,integer,positive,negative,zero,succ)
-  Just(Decl(d.params,d.signature,d.definition,Constraint-combination(height,layout)))
-
-fun certify-constraint-normalization(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val nil = builtin(a,["List","nil"])
-  val cons = builtin(a,["List","cons"])
-  val element = builtin(a,["Int"])
-  val positive = builtin(a,["Int","ofNat"])
-  val negative = builtin(a,["Int","negSucc"])
-  val z = builtin(a,["Nat","zero"])
-  val k = builtin(a,["Nat","succ"])
-  val prod = builtin(a,["Prod"])
-  val pair = builtin(a,["Prod","mk"])
-  val constraint = builtin(a,["Lean","Omega","Constraint"])
-  val coeffs = builtin(a,["Lean","Omega","Coeffs"])
-  val none = builtin(a,["Option","none"])
-  val some-ctor = builtin(a,["Option","some"])
-  val negate = builtin(a,["Lean","Omega","Constraint","neg"])
-  val divide = builtin(a,["Lean","Omega","Constraint","div"])
-  val scale = builtin(a,["Lean","Omega","Coeffs","smul"])
-  val divide-coeffs = builtin(a,["Lean","Omega","Coeffs","sdiv"])
-  val roots = [n,nil,cons,element,positive,negative,z,k,prod,pair,constraint,coeffs,none,some-ctor,negate,divide,scale,divide-coeffs]
-  val actual = digest(g,roots)
-  if actual!="dbaf123fdf835bda586ae4d0b7ec50c0502fc412dd435aae3083c2902258169b" then return Nothing
-  val ints = List-constructors(nil,cons,element,positive,z,k)
-  val spec = Constraint-normalization(ints,negative,prod,pair,none,some-ctor,negate,divide,scale,divide-coeffs)
-  Just(Decl(d.params,d.signature,d.definition,Tidy-constraint(height,spec)))
-
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
-    ["Lean","Omega","Constraint","combo"] | tag=="def" ->
-      val candidate = try{certify-constraint-combination(a,checked,n.symbol,d)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["Lean","Omega","tidy?"] | tag=="def" ->
-      val candidate = try{certify-constraint-normalization(a,checked,n.symbol,d)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["List",op] | tag=="def" && (op=="map" || op=="foldr") ->
-      val candidate = try{certify-list-recursion(a,checked,n.symbol,d,op=="map")}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["Lean","Omega","IntList",op] | tag=="def" && (op=="leading" || op=="gcd") ->
-      val candidate = try{certify-integer-list-query(a,checked,n.symbol,d,op)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["Lean","Omega","IntList","set"] | tag=="def" ->
-      val candidate = try{certify-integer-list-set(a,checked,n.symbol,d)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["Option","getD"] | tag=="def" ->
-      val candidate = try{certify-option-default(a,checked,n.symbol,d)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
     ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
       // Certification is optional. A well-typed definition can occur before
       // the standard prerequisites or use another implementation entirely.

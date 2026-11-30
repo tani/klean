@@ -301,197 +301,13 @@ fun signed-arithmetic(normalize : value -> <div,exn,search> value, op : string, 
           _ -> Nothing
     _ -> Nothing
 
-// The checked match on Option can select an argument without building
-// its recursor and motive. Extra arguments still apply to the result.
-fun select-option-default(none : int, some-ctor : int, args : list<suspension>,
-                          normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  match args
-    Cons(_,Cons(x,Cons(fallback,rest))) ->
-      val (h,fields) = spine(normalize(x.force-value))
-      match (h,fields)
-        (Global(n,_),[_]) | n==none -> Just(rest.foldl(fallback.force-value,apply-value))
-        (Global(n,_),[_,y]) | n==some-ctor -> Just(rest.foldl(y.force-value,apply-value))
-        _ -> Nothing
-    _ -> Nothing
-
-// The checked equations for IntList.set either replace a head, keep a
-// head with a smaller recursive call, or right-pad an empty list.
-noinline fun set-integer-list(name : int, spec : list-constructors, args : list<suspension>,
-                     normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  val List-constructors(nil,cons,element,of-nat,z,k) = spec
-  match args
-    [list,index,item] ->
-      val i = match as-natural(normalize,index.force-value,z,k)
-        Just(number) | number>=0 -> number
-        _ -> return Nothing
-      val xs = normalize(list.force-value)
-      val (head,fields) = spine(xs)
-      val int = Ready(Global(element,[]))
-      fun cons-of(x : suspension, tail : suspension)
-        Applied(Applied(Applied(Global(cons,[Zero]),int),x),tail)
-      match (head,fields)
-        (Global(n,_),[_]) | n==nil ->
-          val base = Ready(xs)
-          val zero = Ready(Applied(Global(of-nat,[]),Ready(Natural(0,z,k))))
-          fun pad(rest : int) : div value
-            if rest==0 then cons-of(item,base)
-            else cons-of(zero,defer{pad(rest - 1)})
-          Just(pad(i))
-        (Global(n,_),[_,x,tail]) | n==cons ->
-          if i==0 then Just(cons-of(item,tail))
-          else
-            val next = Ready(Applied(Applied(Applied(Global(name,[]),tail),Ready(Natural(i - 1,z,k))),item))
-            Just(cons-of(x,next))
-        _ -> Nothing
-    _ -> Nothing
-
-// These checked folds consume only canonical Int constructors. A neutral
-// coefficient or list tail leaves the original reduction available. Only
-// leading can finish before inspecting the tail.
-noinline fun query-integer-list(query : integer-list-query, spec : list-constructors, negative : int,
-                               args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  val List-constructors(nil,cons,_,positive,z,k) = spec
-  fun literal(i : int)
-    signed-literal(i,z,k,positive,negative)
-  fun walk(xs : suspension, gcd : int) : <div,exn,search> maybe<value>
-    val (head,fields) = spine(normalize(xs.force-value))
-    match (head,fields)
-      (Global(c,_),[_]) | c==nil ->
-        val result = match query
-          Leading -> literal(0)
-          Gcd -> Natural(gcd,z,k)
-        Just(result)
-      (Global(c,_),[_,x,rest]) | c==cons ->
-        match as-integer(normalize,x,z,k,positive,negative)
-          Nothing -> Nothing
-          Just(i) -> match query
-            Leading -> if i==0 then walk(rest,gcd) else Just(literal(i))
-            Gcd -> walk(rest,gcd-of(gcd,i.abs))
-      _ -> Nothing
-  match args
-    [xs] -> walk(xs,0)
-    _ -> Nothing
-
-// Compute an equation of map or foldr while keeping both the new element
-// and the recursive result suspended.
-noinline fun reduce-list-recursion(name : int, us : list<level>, maps : bool, nil : int, cons : int,
-                                  args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  fun select(xs : suspension, empty : () -> <div,exn> value,
-             next : (suspension,suspension) -> <div,exn> value)
-    match spine(normalize(xs.force-value))
-      (Global(c,_),[_]) | c==nil -> Just(empty())
-      (Global(c,_),[_,x,tail]) | c==cons -> Just(next(x,tail))
-      _ -> Nothing
-  match (maps,us,args)
-    (True,[_,out],[a,b,f,xs]) ->
-      select(xs,fn(){Applied(Global(nil,[out]),b)},fn(x,tail){
-        val item = defer{apply-value(f.force-value,x)}
-        val rest = defer{[a,b,f,tail].foldl(Global(name,us),Applied)}
-        Applied(Applied(Applied(Global(cons,[out]),b),item),rest)
-      })
-    (False,_,Cons(a,Cons(b,Cons(f,Cons(init,Cons(xs,extra)))))) ->
-      select(xs,fn(){extra.foldl(init.force-value,apply-value)},fn(x,tail){
-        val rest = defer{[a,b,f,init,tail].foldl(Global(name,us),Applied)}
-        extra.foldl(apply-value(apply-value(f.force-value,x),rest),apply-value)
-      })
-    _ -> Nothing
-
-// A checked constraint can be tightened after a single pass over its
-// integer coefficients. The all-zero case still depends on its bounds.
-noinline fun tidy-constraint(spec : constraint-normalization, args : list<suspension>,
-                            normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  val Constraint-normalization(ints,negative,prod,pair,none,some-ctor,negate,divide,scale,divide-coeffs) = spec
-  val List-constructors(nil,cons,_,positive,z,k) = ints
-  fun summary(xs : suspension, leading : int, divisor : int) : <div,exn,search> maybe<(int,int)>
-    match spine(normalize(xs.force-value))
-      (Global(c,_),[_]) | c==nil -> Just((leading,divisor))
-      (Global(c,_),[_,x,rest]) | c==cons ->
-        match as-integer(normalize,x,z,k,positive,negative)
-          Just(i) -> summary(rest,if leading==0 then i else leading,gcd-of(divisor,i.abs))
-          Nothing -> Nothing
-      _ -> Nothing
-  fun call(n : int, xs : list<suspension>)
-    xs.foldl(Global(n,[]),Applied)
-  match args
-    [input] -> match spine(normalize(input.force-value))
-      (Global(c,_),[ty1,ty2,bounds,coeffs]) | c==pair ->
-        match summary(coeffs,0,0)
-          Just((_,0)) -> Nothing
-          Just((leading,gcd)) ->
-            val product-type = Ready(Applied(Applied(Global(prod,[Zero,Zero]),ty1),ty2))
-            if leading>0 && gcd==1 then return Just(Applied(Global(none,[Zero]),product-type))
-            val bound = if leading<0 then defer{call(negate,[bounds])} else bounds
-            val cs = if leading<0 then defer{call(scale,[coeffs,Ready(signed-literal(-1,z,k,positive,negative))])} else coeffs
-            val divisor = Ready(Natural(gcd,z,k))
-            val integer-divisor = Ready(signed-literal(gcd,z,k,positive,negative))
-            val normalized-bound = if gcd==1 then bound else defer{call(divide,[bound,divisor])}
-            val normalized-coeffs = if gcd==1 then cs else defer{call(divide-coeffs,[cs,integer-divisor])}
-            val pair-value = Applied(Applied(Applied(Applied(Global(pair,[Zero,Zero]),ty1),ty2),normalized-bound),normalized-coeffs)
-            Just(Applied(Applied(Global(some-ctor,[Zero]),product-type),Ready(pair-value)))
-          Nothing -> Nothing
-      _ -> Nothing
-    _ -> Nothing
-
-effect partial-data
-  final ctl neutral-data() : a
-
-struct interval
-  lower : maybe<int>
-  upper : maybe<int>
-
-fun scale-interval(k : int, c : interval) : interval
-  if k==0 then match (c.lower,c.upper)
-    (Just(l),Just(u)) | u<l -> c
-    _ -> Interval(Just(0),Just(0))
-  else
-    fun scale(n){ k*n }
-    if k>0 then Interval(c.lower.map(scale),c.upper.map(scale))
-           else Interval(c.upper.map(scale),c.lower.map(scale))
-
-// The checked definition adds each pair of scaled endpoints. Either
-// missing endpoint makes the sum unbounded on that side.
-noinline fun combine-constraints(layout : interval-layout, args : list<suspension>,
-                                 normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  val Interval-layout(pair,none,some-ctor,ty,p,m,z,k) = layout
-  fun integer(x) : <div,exn,search,partial-data> int
-    match as-integer(normalize,x,z,k,p,m)
-      Just(i) -> i
-      Nothing -> neutral-data()
-  fun bound(x) : <div,exn,search,partial-data> maybe<int>
-    match spine(normalize(x.force-value))
-      (Global(n,_),[_]) | n==none -> Nothing
-      (Global(n,_),[_,i]) | n==some-ctor -> Just(integer(i))
-      _ -> neutral-data()
-  fun interval-of(x) : <div,exn,search,partial-data> interval
-    match spine(normalize(x.force-value))
-      (Global(n,_),[lo,hi]) | n==pair -> Interval(bound(lo),bound(hi))
-      _ -> neutral-data()
-  fun add(l,r)
-    val t = Ready(Global(ty,[]))
-    match (l,r)
-      (Just(i),Just(j)) -> Applied(Applied(Global(some-ctor,[Zero]),t),Ready(signed-literal(i+j,z,k,p,m)))
-      _ -> Applied(Global(none,[Zero]),t)
-  with final ctl neutral-data() Nothing
-  match args
-    [a,x,b,y] ->
-      val l = scale-interval(integer(a),interval-of(x))
-      val r = scale-interval(integer(b),interval-of(y))
-      Just(Applied(Applied(Global(pair,[]),Ready(add(l.lower,r.lower))),Ready(add(l.upper,r.upper))))
-    _ -> Nothing
-
-pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Forward(_,target) | !args.is-empty ->
       Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
     Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
     Signed-arithmetic(op,z,k,p,m,yes,no) -> signed-arithmetic(normalize,op,z,k,p,m,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
-    Option-default(_,none,some-ctor) -> select-option-default(none,some-ctor,args,normalize)
-    Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
-    Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
-    List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
-    Constraint-combination(_,layout) -> combine-constraints(layout,args,normalize)
-    Tidy-constraint(_,spec) -> tidy-constraint(spec,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
@@ -789,12 +605,6 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
   val d = g.fetch(n)
   match (d.role,d.definition)
     (Definition(_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (Option-default(_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (Constraint-combination(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (Tidy-constraint(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
 fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
@@ -858,12 +668,6 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
     Global(n,_) -> match g.fetch(n).role
       Definition(rank) -> rank
       Forward(rank,_) -> rank
-      Option-default(rank,_,_) -> rank
-      Integer-list-set(rank,_) -> rank
-      Integer-list-query(rank,_,_,_) -> rank
-      List-recursion(rank,_,_,_) -> rank
-      Constraint-combination(rank,_) -> rank
-      Tidy-constraint(rank,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
