@@ -45,6 +45,20 @@ All five runs in each round used the same file and CPU affinity. Nano-lean
 reported zero fallbacks. Sokonanoda accepted all 59,979 declarations and
 reported its default axiom-policy warning for `sorryAx`.
 
+Three single-core experiments on the same export compared each candidate
+with `8fd0a6b` on the same pinned core. Each cell is the median wall time
+of three fresh processes. All runs checked 59,979 declarations.
+
+| Experiment | Core | Baseline | With change |
+| --- | ---: | ---: | ---: |
+| Index declarations by their low eight ID bits before the sparse lookup | 19 | 23.95 s | 24.29 s |
+| Refresh a dense declaration index after every 512 registrations | 19 | 24.04 s | 24.29 s |
+| Reuse proven conversions after comparing both operands and their typed captures | 7 | 24.59 s | 24.65 s |
+
+The conversion cache reduced full conversions from 602,175 to 578,788
+while median wall time increased by 0.06 s. The release keeps the sparse
+declaration table and the existing conversion strategy.
+
 To profile a successful check, run:
 
 ```sh
