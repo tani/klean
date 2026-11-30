@@ -2,7 +2,6 @@ module strategy
 
 pub type unfolding
   By-height
-  Projection-first
   Right-first
   Left-first
 
@@ -44,16 +43,15 @@ pub inline fun first-step(candidate : () -> <search|e> maybe<a>, rule : () -> <s
   rule()
 
 // Ask for ranks only when the active order uses them.
-pub fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
+pub fun prefer-right(left : () -> <search|e> int, right : () -> <search|e> int) : <search|e> bool
   match current-plan
     Direct -> False
     Guided(Left-first) -> False
     Guided(Right-first) -> True
-    Guided(Projection-first) -> right(True) > left(True)
-    Guided(By-height) -> right(False) > left(False)
+    Guided(By-height) -> right() > left()
 
 // One delta step in a pair, preserving the orientation of the judgment.
-pub fun unfold-pair(l : a, r : a, rank : (a,bool) -> <div,exn,search> int,
+pub fun unfold-pair(l : a, r : a, rank : a -> <div,exn,search> int,
                     reduce : a -> <div,exn,search> maybe<a>) : <div,exn,search> maybe<(a,a)>
   fun from-left(){ reduce(l).map(fn(w){(w,r)}) }
   fun from-right(){ reduce(r).map(fn(w){(l,w)}) }
@@ -61,7 +59,7 @@ pub fun unfold-pair(l : a, r : a, rank : (a,bool) -> <div,exn,search> int,
     match f()
       Nothing -> g()
       found -> found
-  if prefer-right(fn(p){rank(l,p)},fn(p){rank(r,p)}) then first(from-right,from-left)
+  if prefer-right(fn(){rank(l)},fn(){rank(r)}) then first(from-right,from-left)
                                                    else first(from-left,from-right)
 
 effect cutoff
@@ -94,7 +92,7 @@ fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
           Just(answer) -> Just(answer)
           Nothing -> alternatives(rest,budget)
   with ctl try-other-orders(budget)
-    match alternatives([Projection-first,Right-first,Left-first],budget)
+    match alternatives([Right-first,Left-first],budget)
       Just(answer) -> answer
       Nothing -> resume(())
   var alternate := 512

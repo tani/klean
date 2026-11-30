@@ -23,7 +23,6 @@ pub struct rule
 pub type role
   Ordinary
   Definition(height : int)
-  Forward(height : int, target : int)
   Arithmetic(op : string, zero : int, successor : int, yes : int, no : int)
   Quotient
   Quotient-mk
@@ -38,6 +37,5 @@ pub struct decl
   signature : expr
   definition : maybe<expr>
   role : role
-  projection-arity : int = 0
 
 pub alias globals = table<decl>

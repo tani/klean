@@ -26,11 +26,8 @@ val type-cache-capacity = 512
 pub effect declaration-typing
   fun recent-type(id : int) : maybe<typed-instance>
   fun save-instance(item : typed-instance) : ()
-  fun lookup-closed-type(id : int) : maybe<value>
-  fun store-closed-type(id : int, ty : value) : ()
 
 pub fun declaration-typing-scope(action : () -> <declaration-typing,div,exn,search> a) : <div,exn,search> a
-  var types : table<value> := Empty
   var open-types : vector<maybe<typed-instance>> := empty()
   with handler<declaration-typing>
     fun recent-type(id)
@@ -38,8 +35,6 @@ pub fun declaration-typing-scope(action : () -> <declaration-typing,div,exn,sear
     fun save-instance(item)
       if open-types.length==0 then open-types := vector(type-cache-capacity,Nothing)
       open-types[item.term % type-cache-capacity] := Just(item)
-    fun lookup-closed-type(id) types.probe(id)
-    fun store-closed-type(id,ty) { types := types.put(id,ty) }
   action()
 
 pub effect typing
@@ -53,15 +48,14 @@ pub fun typing-scope(action : () -> <typing,declaration-typing,div,exn,search> a
     fun store-type(id,ty) { types := types.put(id,ty) }
   action()
 
-pub fun shared-type(id : int, closed : bool, rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
+pub fun shared-type(id : int, rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
   with implementation
     if id<0 then return rule()
-    val cached = if closed then lookup-closed-type(id) else lookup-type(id)
-    match cached
+    match lookup-type(id)
       Just(ty) -> ty
       Nothing ->
         val ty = rule()
-        if closed then store-closed-type(id,ty) else store-type(id,ty)
+        store-type(id,ty)
         ty
   rule()
 
@@ -75,20 +69,10 @@ fun typed-shape(^a : value, ^b : value) : <div,search> bool
     (VSort(u),VSort(v)) -> same-level(u,v)
     (Global(n,us),Global(m,vs)) -> n==m && same-levels(us,vs)
     (Local(i,t),Local(j,s)) -> i==j && typed-shape(t,s)
-    (Product(c),Product(e)) -> typed-closure(c,e)
-    (Lambda(c),Lambda(e)) -> typed-closure(c,e)
     (Natural(i,z,k),Natural(j,w,h)) -> i==j && z==w && k==h
     (Projected(n,i,x),Projected(m,j,y)) -> n==m && i==j && typed-shape(x,y)
     (Applied(f,x),Applied(h,y)) -> typed-shape(f,h) && typed-argument(x,y)
     _ -> False
-
-fun typed-closure(c : closure, d : closure) : <div,search> bool
-  if c.source<0 || c.source!=d.source then return False
-  // Only the body has an additional bound variable.
-  val dom = free-slots(c.annotation,4)
-  val body = free-slots(c.term,4)
-  !dom.is-neg && !body.is-neg && same-substitution(c.universes,d.universes) &&
-    same-free-locals(c.locals,d.locals,dom.or(body.shr(1)))
 
 fun typed-argument(^x : suspension, ^y : suspension) : <div,search> bool
   match (x,y)
@@ -214,8 +198,6 @@ fun native-arithmetic(normalize : value -> <div,exn,search> value, name : int, o
           _ -> Nothing
     [x,y] -> match (as-natural(normalize,x.force-value,z,k),as-natural(normalize,y.force-value,z,k))
       (Just(i),Just(j)) -> match op
-        "shiftLeft" -> Just(Natural(if i==0 then 0 else i*pow(2,j),z,k))
-        "shiftRight" -> Just(Natural(shift-right(i,j),z,k))
         "gcd" -> Just(Natural(gcd-of(i,j),z,k))
         "land" -> Just(Natural(bits(op,i,j),z,k))
         "lor" -> Just(Natural(bits(op,i,j),z,k))
@@ -242,9 +224,6 @@ fun bits(op : string, x : int, y : int) : div int
 fun gcd-of(x : int, y : int) : div int
   if y==0 then x else gcd-of(y,x % y)
 
-fun shift-right(x : int, n : int) : div int
-  if x==0 || n==0 then x else shift-right(x / 2,n - 1)
-
 fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k : int) : <div,exn,search> maybe<int>
   fun go(x : value, acc : int) : <div,exn,search> maybe<int>
     val w = normalize(x)
@@ -256,13 +235,10 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
       _ -> Nothing
   go(v,0)
 
-pub fun head-step(g : globals, name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
-    Forward(_,target) | !args.is-empty ->
-      Just(args.foldl(Global(target,[]),fn(f,x){apply-value(f,x)}))
     Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
-    Definition(_) -> field-from-call(g,d,args)
     _ -> Nothing
 
 pub fun in-whnf(v : value) : maybe<value>
@@ -300,21 +276,6 @@ pub fun field-from-body(g : globals, owner : int, field : int, record : value,
               _ -> Nothing
           select(definition,[],args)
         Nothing -> Nothing
-    _ -> Nothing
-
-// The two checked reductions compose when the projected field can
-// already be read from the supplied record's definition.
-fun field-from-call(g : globals, d : decl, args : list<suspension>) : <div,exn> maybe<value>
-  val arity = d.projection-arity
-  if arity<=0 then return Nothing
-  match (d.definition,args[arity - 1])
-    (Just(body),Just(record)) ->
-      fun select(t : expr) : <div,exn> maybe<value>
-        match t
-          Lam(_,rest,_) -> select(rest)
-          Proj(owner,field,Bound(0)) -> field-from-body(g,owner,field,record.force-value,args.drop(arity))
-          _ -> Nothing
-      select(body)
     _ -> Nothing
 
 pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : list<suspension>, from-prop : bool) : <div,exn,search> maybe<value>
@@ -468,15 +429,6 @@ noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth 
         same-at(g,dom,x,y,depth) && (xs.is-empty || arguments-in-spine(ops,g,open-body(body,x),depth,xs,ys,0))
     _ -> True
 
-// The earlier parameters disappear from a saturated projection. Equal
-// record arguments then suffice for equal projected fields.
-fun selector-agrees(d : decl, arity : int, left : list<suspension>,
-                    right : list<suspension>, depth : int) : <div,exn,search> bool
-  if arity<=0 || d.projection-arity!=arity then return False
-  match (left[arity - 1],right[arity - 1])
-    (Just(x),Just(y)) -> shallow-match(x.force-value,y.force-value,depth)
-    _ -> False
-
 // Each left argument instantiates the domain of the following argument.
 noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
                             depth : int, unchecked : int) : <div,exn,search> bool
@@ -490,8 +442,7 @@ noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
     match f
       Global(n,us) ->
         val d = g.fetch(n)
-        selector-agrees(d,arity,xs,ys,depth) ||
-          arguments-in-spine(ops,g,evaluate(d.signature,[],instance-of(d,us)),depth,xs,ys,checked)
+        arguments-in-spine(ops,g,evaluate(d.signature,[],instance-of(d,us)),depth,xs,ys,checked)
       _ -> arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,checked)
   else
     identical-head(g,f,h,depth) && arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,0)
@@ -617,18 +568,16 @@ pub fun ready-arguments-agree(^l : suspension, ^r : suspension) : bool
     (Ready(Natural(i,z,k)),Ready(Natural(j,w,h))) -> i==j && z==w && k==h
     _ -> False
 
-pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> int
+pub fun priority(g : globals, v : value) : <div,exn,search> int
   match head-of(v)
     Global(n,_) -> match g.fetch(n).role
       Definition(rank) -> rank
-      Forward(rank,_) -> rank
       _ -> 0
-    Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
 
 pub noinline fun compare-reductions(l : value, r : value,
                          match-heads : (value,value) -> <div,exn,search> maybe<bool>,
-                         rank : (value,bool) -> <div,exn,search> int,
+                         rank : value -> <div,exn,search> int,
                          reduce : value -> <div,exn,search> maybe<value>,
                          at-end : (value,value) -> <div,exn,search> bool) : <div,exn,search> bool
   checkpoint()
@@ -717,28 +666,3 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
           _ -> apply-type(evaluate(t,bound,subst),xs)
       walk(d.signature,[],args)
     _ -> apply-type(infer(head),args)
-
-pub fun forwarding(g : globals, d : decl) : <div,exn> decl
-  fun forward(rank,target)
-    val dest = match g.fetch(target).role
-      Forward(_,end) -> end
-      _ -> target
-    Decl(d.params,d.signature,d.definition,Forward(rank,dest))
-  match (d.params,d.role,d.definition)
-    (Nil,Definition(rank),Just(Lam(_,App(Const(target,[]),Bound(0),_,_),_))) -> forward(rank,target)
-    (Nil,Definition(rank),Just(Const(target,[]))) -> forward(rank,target)
-    _ -> d
-
-
-// A checked definition can supply an exact projection rule.
-pub fun note-field-selector(d : decl) : div decl
-  fun arity(t : expr, n : int) : div int
-    match t
-      Lam(_,body,_) -> arity(body,n+1)
-      Proj(_,_,Bound(0)) -> n
-      _ -> 0
-  match (d.role,d.definition)
-    (Definition(_),Just(body)) ->
-      val n = arity(body,0)
-      if n>0 then Decl(d.params,d.signature,d.definition,d.role,n) else d
-    _ -> d

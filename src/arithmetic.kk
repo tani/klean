@@ -38,12 +38,6 @@ pub fun certify(g : globals, n : int, d : decl, op : string, resolve : list<stri
       Arithmetic(actual,_,_,_,_) | actual==name -> Just(id)
       _ -> Nothing
   val valid = match op
-    "shiftLeft" -> match dependency("mul")
-      Just(mul) -> eq(f(a,zero),a) && eq(f(a,succ(b)),f(binary(mul,succ(succ(zero)),a),b))
-      Nothing -> False
-    "shiftRight" -> match dependency("div")
-      Just(divide) -> eq(f(a,zero),a) && eq(f(a,succ(b)),binary(divide,f(a,b),succ(succ(zero))))
-      Nothing -> False
     "add" -> eq(f(a,zero),a) && eq(f(a,succ(b)),succ(f(a,b)))
     "sub" ->
       val pred = c(resolve(["Nat","pred"]))

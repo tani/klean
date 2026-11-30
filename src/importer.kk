@@ -213,7 +213,7 @@ fun add-declaration(a : archive, tag : string, j : json)
 
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
-    ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
+    ["Nat",op] | tag=="def" && ["gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
       // Skip arithmetic rules when their standard declarations are missing.
       val candidate = try
         if builtin(a,["Nat",op])!=n.symbol then d else

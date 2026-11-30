@@ -21,7 +21,7 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
       fun delta()
         with implementation { d.definition.map(fn(body){ beta-spine(body,args,instance-of(d,us)) }) }
         d.definition.map(fn(body){ applied(evaluate(body,[],instance-of(d,us)),args) })
-      with first-step { head-step(g,n,d,args,fn(x){whnf(g,x,depth)}) }
+      with first-step { head-step(n,d,args,fn(x){whnf(g,x,depth)}) }
       match d.role
         Quotient-elim(ctor,idx) -> match args[idx]
           Nothing -> Nothing
@@ -234,12 +234,12 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
       match cancel-successors(a,b)
         Just((x,y)) -> Just(convert(g,x,y,depth))
         Nothing -> align-head(premises(),g,a,b,depth)
-    compare-reductions(l,r,agree,fn(v,p){priority(g,v,p)},
+    compare-reductions(l,r,agree,fn(v){priority(g,v)},
       fn(v){unfold(g,v,depth)},fn(a,b){eta-at-head(g,a,b,depth)})
   }
   checkpoint()
   if identical-head(g,l,r,depth) then return True
-  match unfold-pair(l,r,fn(v,p){priority(g,v,p)},fn(v){unfold(g,v,depth)})
+  match unfold-pair(l,r,fn(v){priority(g,v)},fn(v){unfold(g,v,depth)})
     Just((x,y)) -> convert(g,x,y,depth)
     Nothing -> eta-at-head(g,l,r,depth)
 
@@ -289,20 +289,20 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : s
     Sort(u) -> VSort(Succ(instantiate(u,s)))
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
     App(f,x,id,slots) ->
-      with shared-type(id,slots==0.int64)
+      with shared-type(id)
       with shared-open-type(id,slots,env,depth)
       with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)
       check-here(g,x,dom,env,depth,s)
       open-body(cod,suspend(x,env,s))
     Pi(a,b,id) ->
-      with shared-type(id,False)
+      with shared-type(id)
       val u = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)
       VSort(Imax(u,sort-of(g,cod,depth+1)))
     Lam(a,b,id) ->
-      with shared-type(id,False)
+      with shared-type(id)
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)
@@ -343,7 +343,6 @@ pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : boo
     Just(e) ->
       check(g,e,evaluate(d.signature,[],s),[],0,s)
     Nothing -> ()
-  with implementation { g.put(n,note-field-selector(forwarding(g,d))) }
   g.put(n,d)
 
 pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search> bool

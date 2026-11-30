@@ -12,10 +12,10 @@ fun diverge() : <div,search> maybe<int>
   checkpoint()
   diverge()
 
-// The left branch has no normal form. A projection-first retry can reduce
+// The left branch has no normal form. A right-first retry can reduce
 // the right branch in one step and finish the judgment.
 fun competing() : <div,exn,search> bool
-  val pair = unfold-pair(0,1,fn(x,projections){if projections then x else 0},
+  val pair = unfold-pair(0,1,fn(_){0},
     fn(x){if x==0 then diverge() else Just(2)})
   match pair
     Just((0,2)) -> True
