@@ -396,34 +396,6 @@ noinline fun reduce-list-recursion(name : int, us : list<level>, maps : bool, ni
       })
     _ -> Nothing
 
-// Reduce two cons cells, or provide none when the left list is empty.
-// The right-empty equation uses map on the left list, so leave that
-// branch to the checked body with its original recursive tail.
-noinline fun zip-all-lists(name : int, us : list<level>, nil : int, cons : int, none : int, some-ctor : int,
-                          args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
-  match (us,args)
-    ([u,v,w],[a,b,c,f,xs,ys]) ->
-      fun view(list : suspension) : <div,exn,search> maybe<(maybe<suspension>,suspension)>
-        match spine(normalize(list.force-value))
-          (Global(head,_),[_]) | head==nil -> Just((Nothing,list))
-          (Global(head,_),[_,x,tail]) | head==cons -> Just((Just(x),tail))
-          _ -> Nothing
-      fun option(ty : suspension, level : level, item : maybe<suspension>)
-        match item
-          Nothing -> Ready(Applied(Global(none,[level]),ty))
-          Just(x) -> Ready(Applied(Applied(Global(some-ctor,[level]),ty),x))
-      match view(xs)
-        Nothing -> Nothing
-        Just((x,xt)) -> match view(ys)
-          Nothing -> Nothing
-          Just((Nothing,_)) | x.is-just -> Nothing
-          Just((y,yt)) ->
-            if x.is-nothing && y.is-nothing then Just(Applied(Global(nil,[w]),c)) else
-              val item = defer{apply-value(apply-value(f.force-value,option(a,u,x)),option(b,v,y))}
-              val tail = defer{[a,b,c,f,xt,yt].foldl(Global(name,us),Applied)}
-              Just(Applied(Applied(Applied(Global(cons,[w]),c),item),tail))
-    _ -> Nothing
-
 // A checked constraint can be tightened after a single pass over its
 // integer coefficients. The all-zero case still depends on its bounds.
 noinline fun tidy-constraint(spec : constraint-normalization, args : list<suspension>,
@@ -518,7 +490,6 @@ pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : li
     Integer-list-set(_,layout) -> set-integer-list(name,layout,args,normalize)
     Integer-list-query(_,query,layout,negative) -> query-integer-list(query,layout,negative,args,normalize)
     List-recursion(_,maps,nil,cons) -> reduce-list-recursion(name,us,maps,nil,cons,args,normalize)
-    List-zip-all(_,nil,cons,none,some-ctor) -> zip-all-lists(name,us,nil,cons,none,some-ctor,args,normalize)
     Constraint-combination(_,layout) -> combine-constraints(layout,args,normalize)
     Tidy-constraint(_,spec) -> tidy-constraint(spec,args,normalize)
     Definition(_) -> field-from-call(g,d,args)
@@ -822,7 +793,6 @@ fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> itera
     (Integer-list-set(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Integer-list-query(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (List-recursion(_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
-    (List-zip-all(_,_,_,_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Constraint-combination(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     (Tidy-constraint(_,_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
@@ -857,7 +827,7 @@ fun same-iteration(l : iteration, r : iteration) : <div,exn,search> bool
       else same-iteration(x.force,Run(m - n,h,y))
     _ -> False
 
-fun iterators-agree(g : globals, x : value, y : value) : <div,exn,search> bool
+pub fun iterators-agree(g : globals, x : value, y : value) : <div,exn,search> bool
   // Saturated higher-order definitions are candidates. Ordinary first-order
   // delta towers and primitive recursors use the usual conversion path.
   fun higher-order(v : value) : <div,exn> bool
@@ -874,38 +844,6 @@ fun iterators-agree(g : globals, x : value, y : value) : <div,exn,search> bool
   higher-order(x) && higher-order(y) &&
     probe(8192){same-iteration(iter-value(g,x),iter-value(g,y))}
 
-// Recognize a (possibly nested) record rebuilt entirely from projections of
-// the same neutral. Each constructor supplies the owner and arity of its fields.
-fun rebuilt-record(g : globals, record : value, copy : value) : <div,exn,search> bool
-  fun same-path(l : value, r : value) : div bool
-    match (l,r)
-      (Projected(n,i,x),Projected(m,j,y)) -> n==m && i==j && same-path(x,y)
-      (Local(i,_),Local(j,_)) -> i==j
-      _ -> False
-  fun fields-match(r : value, v : value) : <div,exn,search> bool
-    checkpoint()
-    match (r,v)
-      (Projected(_,_,_),Projected(_,_,_)) -> same-path(r,v)
-      (Local(i,_),Local(j,_)) -> i==j
-      _ ->
-        val (h,args) = spine(v)
-        match h
-          Global(c,_) -> match g.fetch(c).role
-            Structure-ctor(owner,k) | k>0 -> match g.fetch(owner).role
-              Family(p,[ctor],0) | ctor==c && args.length==p+k ->
-                fun walk(xs : list<suspension>, i : int) : <div,exn,search> bool
-                  match xs
-                    Nil -> True
-                    Cons(x,rest) -> fields-match(Projected(owner,i,r),x.force-value) && walk(rest,i+1)
-                walk(args.drop(p),0)
-              _ -> False
-            _ -> False
-          _ -> False
-  match (record,copy)
-    (Local(_,_),Applied(_,_)) -> probe(8192){fields-match(record,copy)}
-    (Projected(_,_,_),Applied(_,_)) -> probe(8192){fields-match(record,copy)}
-    _ -> False
-
 // A variable already in the environment needs neither evaluation nor a
 // dependent type lookup to agree with the same local variable.
 pub fun ready-arguments-agree(^l : suspension, ^r : suspension) : bool
@@ -913,53 +851,6 @@ pub fun ready-arguments-agree(^l : suspension, ^r : suspension) : bool
     (Ready(Local(i,_)),Ready(Local(j,_))) -> i==j
     (Ready(Global(n,[])),Ready(Global(m,[]))) -> n==m
     (Ready(Natural(i,z,k)),Ready(Natural(j,w,h))) -> i==j && z==w && k==h
-    _ -> False
-
-pub fun arguments-agree(g : globals, x : value, y : value) : <div,exn,search> bool
-  rebuilt-record(g,x,y) || rebuilt-record(g,y,x) || iterators-agree(g,x,y)
-
-// A bounded lazy delta comparison. Only checked bodies can take a step.
-// Ranks select the side to unfold. At equal rank both sides may erase an
-// argument, so a common reduct can settle equality without comparing it.
-struct delta-step
-  rank : int
-  reduce : () -> <div,exn,search> value
-
-fun delta-head(g : globals, v : value) : <div,exn> maybe<delta-step>
-  match head-of(v)
-    Global(n,us) ->
-      val d = g.fetch(n)
-      match d.definition
-        Just(body) ->
-          fun step(rank)
-            Just(Delta-step(rank,fn(){
-              val (_,args) = spine(v)
-              beta-spine(body,args,instance-of(d,us))
-            }))
-          match d.role
-            Definition(rank) -> step(rank)
-            Forward(rank,_) -> step(rank)
-            Option-default(rank,_,_) -> step(rank)
-            Integer-list-set(rank,_) -> step(rank)
-            Integer-list-query(rank,_,_,_) -> step(rank)
-            List-recursion(rank,_,_,_) -> step(rank)
-            List-zip-all(rank,_,_,_,_) -> step(rank)
-            Constraint-combination(rank,_) -> step(rank)
-            Tidy-constraint(rank,_) -> step(rank)
-            _ -> Nothing
-        Nothing -> Nothing
-    _ -> Nothing
-
-pub fun meet-definitions(g : globals, l : value, r : value, depth : int, fuel : int = 8) : <div,exn,search> bool
-  if fuel<=0 then return False
-  fun meet(x,y){ shallow-match(x,y,depth) || meet-definitions(g,x,y,depth,fuel - 1) }
-  match (delta-head(g,l),delta-head(g,r))
-    (Just(a),Just(b)) ->
-      val x = if a.rank>=b.rank then (a.reduce)() else l
-      val y = if b.rank>=a.rank then (b.reduce)() else r
-      meet(x,y)
-    (Just(a),Nothing) -> meet((a.reduce)(),r)
-    (Nothing,Just(b)) -> meet(l,(b.reduce)())
     _ -> False
 
 pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> int
@@ -971,50 +862,24 @@ pub fun priority(g : globals, v : value, projections : bool) : <div,exn,search> 
       Integer-list-set(rank,_) -> rank
       Integer-list-query(rank,_,_,_) -> rank
       List-recursion(rank,_,_,_) -> rank
-      List-zip-all(rank,_,_,_,_) -> rank
       Constraint-combination(rank,_) -> rank
       Tidy-constraint(rank,_) -> rank
       _ -> 0
     Projected(_,_,_) -> if projections then 4294967297 else 0
     _ -> 0
 
-type stopped-side
-  Neither-stopped
-  Left-stopped
-  Right-stopped
-
-// A completed failed reduction can be retained while only the other side
-// changes. A cutoff suspends the whole judgment before returning this evidence.
 pub noinline fun compare-reductions(l : value, r : value,
                          match-heads : (value,value) -> <div,exn,search> maybe<bool>,
                          rank : (value,bool) -> <div,exn,search> int,
                          reduce : value -> <div,exn,search> maybe<value>,
                          at-end : (value,value) -> <div,exn,search> bool) : <div,exn,search> bool
-  fun walk(x : value, y : value, stopped : stopped-side) : <div,exn,search> bool
-    checkpoint()
-    match match-heads(x,y)
-      Just(answer) -> answer
-      Nothing -> match stopped
-        Left-stopped -> match reduce(y)
-          Just(b) -> walk(x,b,Left-stopped)
-          Nothing -> at-end(x,y)
-        Right-stopped -> match reduce(x)
-          Just(a) -> walk(a,y,Right-stopped)
-          Nothing -> at-end(x,y)
-        Neither-stopped ->
-          if prefer-right(fn(p){rank(x,p)},fn(p){rank(y,p)}) then
-            match reduce(y)
-              Just(b) -> walk(x,b,Neither-stopped)
-              Nothing -> match reduce(x)
-                Just(a) -> walk(a,y,Right-stopped)
-                Nothing -> at-end(x,y)
-          else
-            match reduce(x)
-              Just(a) -> walk(a,y,Neither-stopped)
-              Nothing -> match reduce(y)
-                Just(b) -> walk(x,b,Left-stopped)
-                Nothing -> at-end(x,y)
-  walk(l,r,Neither-stopped)
+  checkpoint()
+  match match-heads(l,r)
+    Just(answer) -> answer
+    Nothing -> match unfold-pair(l,r,rank,reduce)
+      Just((x,y)) -> compare-reductions(x,y,match-heads,rank,reduce,at-end)
+      Nothing -> at-end(l,r)
+
 
 // Compare a constructor chain with a literal without recovering a function
 // type at each succ. A neutral tail can still reduce in ordinary conversion.

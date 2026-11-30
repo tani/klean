@@ -186,7 +186,7 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,se
 fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
   with proven { ready-arguments-agree(x,y) }
   if is-proposition(g,ty,depth) then return True
-  with proven { arguments-agree(g,x.force-value,y.force-value) }
+  with proven { iterators-agree(g,x.force-value,y.force-value) }
   if convert(g,x.force-value,y.force-value,depth) then True else
     val reduced = whnf(g,ty,depth)
     match reduced
@@ -245,7 +245,6 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
 
 fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   with proven { shallow-match(l,r,depth) }
-  with proven { meet-definitions(g,l,r,depth) }
   with conversion
   convert(g,l,r,depth)
 

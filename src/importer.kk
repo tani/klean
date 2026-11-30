@@ -267,18 +267,6 @@ fun certify-list-recursion(a : archive, g : globals, n : int, d : decl, maps : b
   if checked!=expected then return Nothing
   Just(Decl(d.params,d.signature,d.definition,List-recursion(height,maps,nil,cons)))
 
-fun certify-list-zip-all(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
-  val height = match d.role
-    Definition(rank) -> rank
-    _ -> return Nothing
-  val nil = builtin(a,["List","nil"])
-  val cons = builtin(a,["List","cons"])
-  val none = builtin(a,["Option","none"])
-  val some-ctor = builtin(a,["Option","some"])
-  val checked = digest(g,[n,nil,cons,none,some-ctor])
-  if checked!="2e5022b3a8e07970616b66ada421de9c410600d3137c4dcb8992337cd8574d73" then return Nothing
-  Just(Decl(d.params,d.signature,d.definition,List-zip-all(height,nil,cons,none,some-ctor)))
-
 fun certify-constraint-combination(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>
   val height = match d.role
     Definition(rank) -> rank
@@ -332,11 +320,6 @@ fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked
         _ -> checked
     ["Lean","Omega","tidy?"] | tag=="def" ->
       val candidate = try{certify-constraint-normalization(a,checked,n.symbol,d)}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
-    ["List","zipWithAll"] | tag=="def" ->
-      val candidate = try{certify-list-zip-all(a,checked,n.symbol,d)}
       match candidate
         Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
         _ -> checked
