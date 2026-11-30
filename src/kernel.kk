@@ -11,7 +11,7 @@ import std/num/int64
 fun premises()
   Judgments(product-of,neutral-type,identical-head,same-at)
 
-fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
+fun unfold(^g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
   checkpoint()
   val (h,args) = spine(v)
   match h
@@ -81,25 +81,25 @@ fun unfold(g : globals, v : value, depth : int) : <div,exn,search> maybe<value>
         _ -> Nothing
     _ -> Nothing
 
-fun whnf(g : globals, v : value, depth : int) : <div,exn,search> value
+fun whnf(^g : globals, v : value, depth : int) : <div,exn,search> value
   with known { in-whnf(v) }
   match unfold(g,v,depth)
     Nothing -> v
     Just(w) -> whnf(g,w,depth)
 
-fun sort-of(g : globals, v : value, depth : int) : <div,exn,search> level
+fun sort-of(^g : globals, v : value, depth : int) : <div,exn,search> level
   match whnf(g,v,depth)
     VSort(u) -> u
     _ -> throw("expected a sort")
 
-fun product-of(g : globals, v : value, depth : int) : <div,exn,search> (value,closure)
+fun product-of(^g : globals, v : value, depth : int) : <div,exn,search> (value,closure)
   match whnf(g,v,depth)
     Product(b) -> (b.domain-of,b)
     _ -> throw("expected a dependent function type")
 
 // Neutrals retain enough information to recover the domain of each argument.
 // This lets conversion compare proofs at their known proposition.
-fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
+fun neutral-type(^g : globals, v : value, depth : int) : <div,exn,search> value
   match v
     Natural(_,z,_) -> neutral-type(g,Global(z,[]),depth)
     Successors(_,z,_,_,_) -> neutral-type(g,Global(z,[]),depth)
@@ -113,7 +113,7 @@ fun neutral-type(g : globals, v : value, depth : int) : <div,exn,search> value
       open-body(b,x)
     _ -> throw("expected neutral term")
 
-fun reads-binder(e : expr, i : int) : bool
+fun reads-binder(^e : expr, i : int) : bool
   match e
     Bound(j) -> i==j
     App(f,x,_,_) -> reads-binder(f,i) || reads-binder(x,i)
@@ -123,7 +123,7 @@ fun reads-binder(e : expr, i : int) : bool
     Proj(_,_,r) -> reads-binder(r,i)
     _ -> False
 
-fun projection-type(g : globals, n : int, field : int, r : value, ty : value, depth : int, checking : bool) : <div,exn,search> value
+fun projection-type(^g : globals, n : int, field : int, r : value, ty : value, depth : int, checking : bool) : <div,exn,search> value
   val (h,args) = spine(whnf(g,ty,depth))
   match (h,g.fetch(n).role)
     (Global(owner,us),Family(p,[ctor],0)) | owner == n && args.length == p ->
@@ -143,7 +143,7 @@ fun projection-type(g : globals, n : int, field : int, r : value, ty : value, de
       walk(start,0)
     _ -> throw("invalid structure projection")
 
-fun is-proposition(g : globals, a : value, depth : int) : <div,exn,search> bool
+fun is-proposition(^g : globals, a : value, depth : int) : <div,exn,search> bool
   with known { proposition-sort(g,a) }
   match a
     VSort(_) -> False
@@ -156,7 +156,7 @@ fun is-proposition(g : globals, a : value, depth : int) : <div,exn,search> bool
 fun peel(i : int,z : int,k : int)
   if i==0 then Global(z,[]) else Applied(Global(k,[]),Ready(Natural(i - 1,z,k)))
 
-fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+fun identical-head(^g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   match (l,r)
     (Successors(n,z,k,base,add),_) -> identical-head(g,Applied(Global(k,[]),successor-argument(n,z,k,base,add)),r,depth)
     (_,Successors(n,z,k,base,add)) -> identical-head(g,l,Applied(Global(k,[]),successor-argument(n,z,k,base,add)),depth)
@@ -183,7 +183,7 @@ fun identical-head(g : globals, l : value, r : value, depth : int) : <div,exn,se
       convert(g,open-body(b,x),open-body(d,x),depth+1)
     _ -> False
 
-fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
+fun same-at(^g : globals, ty : value, x : suspension, y : suspension, depth : int) : <div,exn,search> bool
   with proven { ready-arguments-agree(x,y) }
   if is-proposition(g,ty,depth) then return True
   with proven { iterators-agree(g,x.force-value,y.force-value) }
@@ -218,7 +218,7 @@ fun same-at(g : globals, ty : value, x : suspension, y : suspension, depth : int
         _ -> False
       _ -> False
 
-fun eta-at-head(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+fun eta-at-head(^g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   match (l,r)
     (Lambda(b),_) ->
       val x = Ready(Local(depth,b.domain-of))
@@ -228,7 +228,7 @@ fun eta-at-head(g : globals, l : value, r : value, depth : int) : <div,exn,searc
       convert(g,apply-value(l,x),open-body(b,x),depth+1)
     _ -> False
 
-fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+fun convert(^g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   with implementation {
     fun agree(a,b)
       match cancel-successors(a,b)
@@ -243,17 +243,17 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     Just((x,y)) -> convert(g,x,y,depth)
     Nothing -> eta-at-head(g,l,r,depth)
 
-fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+fun equate(^g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   with conversion
   convert(g,l,r,depth)
 
 // Checking a lambda against a known product avoids quoting its inferred
 // codomain, and makes the scope of its fresh neutral explicit.
-fun check(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> ()
+fun check(^g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> ()
   with typing-scope
   check-here(g,e,expected,env,depth,s)
 
-fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> ()
+fun check-here(^g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> ()
   match e
     Lam(a,b,id) ->
       with shared-check(id,expected,depth)
@@ -271,11 +271,11 @@ fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, 
       val actual = infer-here(g,e,env,depth,s)
       if !equate(g,expected,actual,depth) then throw("type mismatch, expected " ++ describe(g,expected,6,depth) ++ ", inferred " ++ describe(g,actual,6,depth))
 
-fun infer(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> value
+fun infer(^g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> value
   with typing-scope
   infer-here(g,e,env,depth,s)
 
-fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> value
+fun infer-here(^g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> value
   fun local-eval(t){ evaluate(t,env,s) }
   fun local-infer(t){ infer-here(g,t,env,depth,s) }
   match e
@@ -310,7 +310,7 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : s
       check-here(g,x,dom,env,depth,s)
       infer(g,b,Cons(Defined(dom,suspend(x,env,s)),env),depth+1,s)
 
-fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
+fun quote(^g : globals, v : value, depth : int) : <div,exn,search> expr
   match v
     Natural(i,z,k) -> NatLit(i,z,k)
     Successors(n,z,k,base,add) -> App(App(Const(add,[]),quote(g,base.force-value,depth)),NatLit(n,z,k))
@@ -326,7 +326,7 @@ fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
       val dom = b.domain-of
       Pi(quote(g,dom,depth),quote(g,open-body(b,Ready(Local(depth,dom))),depth+1))
 
-pub fun check-declaration-proof(g : globals, d : decl, proof : expr) : <div,exn,search> ()
+pub fun check-declaration-proof(^g : globals, ^d : decl, proof : expr) : <div,exn,search> ()
   with declaration-typing-scope
   val s = d.params.map(fn(i){ (i,Param(i)) })
   check(g,proof,evaluate(d.signature,[],s),[],0,s)
@@ -342,7 +342,7 @@ pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : boo
     Nothing -> ()
   g.put(n,d)
 
-pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search> bool
+pub fun natural-family(^g : globals, n : int, z : int, k : int) : <div,exn,search> bool
   val d = g.fetch(n)
   match (d.role,d.signature,g.fetch(z).signature,g.fetch(k).signature)
     (Family(0,[c,s],0),Sort(u),Const(t,[]),Pi(Const(t1,[]),Const(t2,[]),_)) ->
@@ -350,7 +350,7 @@ pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search
     _ -> False
 
 // Universe of each binder domain in its own dependent context.
-pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
+pub fun binder-sorts(^g : globals, ^d : decl) : <div,exn,search> list<level>
   with declaration-typing-scope
   val s = d.params.map(fn(n){ (n,Param(n)) })
   fun go(e : expr, env : list<suspension>, depth : int) : <declaration-typing,div,exn,search> list<level>
@@ -362,13 +362,13 @@ pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
       _ -> []
   go(d.signature,[],0)
 
-pub fun checked-equivalent(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
+pub fun checked-equivalent(^g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
   with declaration-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
   equate(g,infer(g,l,[],0,s),infer(g,r,[],0,s),0) &&
     equate(g,evaluate(l,[],s),evaluate(r,[],s),0)
 
-fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> string
+fun describe(^g : globals,v : value, fuel : int,depth : int) : <div,exn,search> string
   if fuel<=0 then "…" else match v
     VSort(_) -> "Sort"
     Local(i,_) -> "#" ++ i.show
@@ -382,12 +382,12 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> s
     Lambda(_) -> "lambda"
     Projected(n,i,r) -> describe(g,r,fuel - 1,depth) ++ "." ++ n.show ++ "[" ++ i.show ++ "]"
 
-pub fun inferred-expression(g : globals, e : expr, params : list<int>) : <div,exn,search> expr
+pub fun inferred-expression(^g : globals, e : expr, params : list<int>) : <div,exn,search> expr
   with declaration-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
   quote(g,infer(g,e,[],0,s),0)
 
-pub fun telescope-level(g : globals, d : decl) : <div,exn,search> level
+pub fun telescope-level(^g : globals, ^d : decl) : <div,exn,search> level
   val s = d.params.map(fn(i){(i,Param(i))})
   fun go(v : value, depth : int) : <div,exn,search> level
     match whnf(g,v,depth)

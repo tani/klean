@@ -6,7 +6,7 @@ pub type symbols
   Tip
   Branch(height : int, key : string, symbol : int, left : symbols, right : symbols)
 
-fun height-of(t : symbols)
+fun height-of(^t : symbols)
   match t
     Tip -> 0
     Branch(h,_,_,_,_) -> h

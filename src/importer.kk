@@ -72,18 +72,18 @@ fun safe-flag(j : json) : exn ()
     Flag(False) -> ()
     _ -> throw("expected a safe declaration")
 
-fun name-at(a : archive, j : json)
+fun name-at(^a : archive, j : json)
   a.names.fetch(j.nat)
 
 // Called after the declaration record has been validated.
-pub fun declaration-label(a : archive, tag : string, info : json) : <div,exn> string
+pub fun declaration-label(^a : archive, tag : string, info : json) : <div,exn> string
   val decl = if tag=="inductive" then info.member("types").items.head.unjust else info
   name-at(a,decl.member("name")).label
 
-fun level-at(a : archive, j : json)
+fun level-at(^a : archive, j : json)
   a.levels.fetch(j.nat)
 
-fun expr-at(a : archive, j : json)
+fun expr-at(^a : archive, j : json)
   a.expressions.fetch(j.nat)
 
 fun put-expression(a : archive, id : int, e : expr) : <div,exn> archive
@@ -104,7 +104,7 @@ fun add-name(a : archive, id : int, tag : string, j : json)
   val label = if parent.symbol == 0 then segment else parent.label ++ "." ++ segment
   put-name(a,id,Name-ref(sym,label),symbols)
 
-fun read-level(a : archive, tag : string, j : json)
+fun read-level(^a : archive, tag : string, j : json)
   match tag
     "succ" -> Succ(level-at(a,j))
     "param" ->
@@ -117,20 +117,20 @@ fun read-level(a : archive, tag : string, j : json)
         _ -> throw("unknown universe tag " ++ tag)
       _ -> throw("expected two level indices")
 
-fun builtin(a : archive, path : list<string>) : <div,exn> int
+fun builtin(^a : archive, path : list<string>) : <div,exn> int
   path.foldl(0,fn(parent,segment){
     val (_,id) = intern(a.symbols,parent.show ++ "str" ++ segment,-1)
     if id<0 then throw("missing literal prerequisite " ++ path.join(".")) else id
   })
 
-fun numeral(a : archive, i : int) : <div,exn,search> expr
+fun numeral(^a : archive, i : int) : <div,exn,search> expr
   val n = builtin(a,["Nat"])
   val z = builtin(a,["Nat","zero"])
   val k = builtin(a,["Nat","succ"])
   if natural-family(a.environment,n,z,k) then NatLit(i,z,k)
   else throw("invalid Nat literal prerequisites")
 
-fun read-expr(a : archive, id : int, tag : string, j : json)
+fun read-expr(^a : archive, id : int, tag : string, j : json)
   fun child(k){ expr-at(a,j.member(k)) }
   fun binder()
     val _ = name-at(a,j.member("name"))
@@ -170,12 +170,12 @@ fun read-expr(a : archive, id : int, tag : string, j : json)
     "mdata" -> child("expr")
     _ -> throw("unsupported expression " ++ tag)
 
-fun unique(xs : list<int>) : bool
+fun unique(^xs : list<int>) : bool
   match xs
     Nil -> True
     Cons(x,rest) -> x > 0 && !rest.any(fn(i){i==x}) && unique(rest)
 
-pub fun verify-proof(job : proof-job, p : plan) : <div,exn> ()
+pub fun verify-proof(^job : proof-job, p : plan) : <div,exn> ()
   with try-exn-prepend(job.label)
   with interpret(p)
   check-declaration-proof(job.previous,job.declaration,job.proof)

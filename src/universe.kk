@@ -15,7 +15,7 @@ fun find-parameter(^subst : list<(int,level)>, n : int) : exn level
     Cons(_,rest) -> find-parameter(rest,n)
     Nil -> throw("unbound universe parameter " ++ n.show)
 
-pub fun instantiate(u : level, subst : list<(int,level)>) : exn level
+pub fun instantiate(u : level, ^subst : list<(int,level)>) : exn level
   match u
     Zero -> Zero
     Param(n) -> find-parameter(subst,n)
@@ -41,7 +41,7 @@ fun covers(xs : atoms, ys : atoms) : bool
 
 // In an imax guard only zero versus positive matters. Split on a parameter
 // only when its status would change a guard. In the positive branch u = v+1.
-fun positive(u : level, cases : list<(int,bool)>) : either<int,bool>
+fun positive(^u : level, ^cases : list<(int,bool)>) : either<int,bool>
   match u
     Zero -> Right(False)
     Succ(_) -> Right(True)
@@ -55,7 +55,7 @@ fun positive(u : level, cases : list<(int,bool)>) : either<int,bool>
       (Left(n),_) -> Left(n)
       (_,r) -> r
 
-fun polynomial(u : level, cases : list<(int,bool)>, offset : int) : exn either<int,atoms>
+fun polynomial(^u : level, ^cases : list<(int,bool)>, offset : int) : exn either<int,atoms>
   match u
     Zero -> Right([(-1,offset)])
     Param(n) -> match cases.lookup(fn(k){ k == n })
@@ -75,7 +75,7 @@ fun combine(a : either<int,atoms>, b : either<int,atoms>)
     (Left(n),_) -> Left(n)
     (_,Left(n)) -> Left(n)
 
-fun compare-cases(a : level, b : level, cases : list<(int,bool)>) : <div,exn> bool
+fun compare-cases(^a : level, ^b : level, cases : list<(int,bool)>) : <div,exn> bool
   fun split(n)
     compare-cases(a,b,Cons((n,True),cases)) && compare-cases(a,b,Cons((n,False),cases))
   match (polynomial(a,cases,0),polynomial(b,cases,0))
@@ -83,12 +83,12 @@ fun compare-cases(a : level, b : level, cases : list<(int,bool)>) : <div,exn> bo
     (Left(n),_) -> split(n)
     (_,Left(n)) -> split(n)
 
-pub fun equivalent(a : level, b : level) : <exn,div,search> bool
+pub fun equivalent(^a : level, ^b : level) : <exn,div,search> bool
   with proven { same-level(a,b) }
   with implementation { compare-cases(a,b,[]) }
   // Each parameter is either zero or a fresh variable plus one. After fixing
   // those cases, equality of the two maxima is exactly mutual coverage.
-  fun parameters(u : level, acc : list<int>) : div list<int>
+  fun parameters(^u : level, acc : list<int>) : div list<int>
     match u
       Zero -> acc
       Param(n) -> if acc.any(fn(m){m==n}) then acc else Cons(n,acc)

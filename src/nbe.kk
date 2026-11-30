@@ -39,14 +39,14 @@ pub type suspension
 pub inline fun defer(action : () -> <div,exn> value) : suspension
   Deferred(action)
 
-pub inline fun force-value(x : suspension) : <div,exn> value
+pub inline fun force-value(^x : suspension) : <div,exn> value
   match x
     Ready(v) -> v
     Defined(_,rhs) -> rhs.force-value
     Deferred(thunk) -> thunk()
     From-application(_,_,_,_,thunk) -> thunk()
 
-pub fun instance-of(d : decl, us : list<level>) : exn substitution
+pub fun instance-of(^d : decl, ^us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
   d.params.zip(us)
 
@@ -58,7 +58,7 @@ fun local-at(^env : list<suspension>, i : int, original : int) : <div,exn> suspe
 
 // Passing a variable preserves its original suspension. Wrapping it in a new
 // delayed lookup at every beta step creates a chain of redundant thunks.
-pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> suspension
+pub fun suspend(^e : expr, ^env : list<suspension>, ^s : substitution) : <div,exn> suspension
   match e
     Bound(i) -> match local-at(env,i,i)
       Defined(_,rhs) -> rhs
@@ -69,7 +69,7 @@ pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> 
     App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-application(id,slots,env,s,fn(){evaluate(e,env,s)})
     _ -> defer{evaluate(e,env,s)}
 
-pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn> value
+pub fun evaluate(^e : expr, ^env : list<suspension>, ^s : substitution) : <div,exn> value
   match e
     NatLit(i,z,k) -> Natural(i,z,k)
     Proj(n,i,r) -> Projected(n,i,evaluate(r,env,s))
@@ -81,10 +81,10 @@ pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn>
     Lam(a,b,_) -> Lambda(Closure(a,b,env,s))
     Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)
 
-pub fun domain-of(binder : closure) : <div,exn> value
+pub fun domain-of(^binder : closure) : <div,exn> value
   evaluate(binder.annotation,binder.locals,binder.universes)
 
-pub fun open-body(c : closure, arg : suspension) : <div,exn> value
+pub fun open-body(^c : closure, arg : suspension) : <div,exn> value
   evaluate(c.term,Cons(arg,c.locals),c.universes)
 
 pub fun apply-value(f : value, x : suspension) : <div,exn> value

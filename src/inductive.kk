@@ -62,7 +62,7 @@ fun bind(bs : list<binder>, body : expr, lambda : bool = False) : <div,exn> expr
     if lambda then Lam(dom,result) else Pi(dom,result)
   })
 
-fun equal-expr(a : expr, b : expr) : <div,exn,search> bool
+fun equal-expr(^a : expr, ^b : expr) : <div,exn,search> bool
   match (a,b)
     (NatLit(i,z,k),NatLit(j,w,h)) -> i==j && z==w && k==h
     (Sort(u),Sort(v)) -> equivalent(u,v)
@@ -75,11 +75,11 @@ fun equal-expr(a : expr, b : expr) : <div,exn,search> bool
     (Proj(n,i,x),Proj(m,j,y)) -> n==m && i==j && equal-expr(x,y)
     _ -> False
 
-fun agrees(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
+fun agrees(^g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
   with proven { equal-expr(l,r) }
   checked-equivalent(g,params,l,r)
 
-fun occurs(e : expr, n : int) : bool
+fun occurs(^e : expr, n : int) : bool
   match e
     Const(m,_) -> n == m
     App(f,x,_,_) -> occurs(f,n) || occurs(x,n)

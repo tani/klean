@@ -104,7 +104,7 @@ pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth 
 
 // A nonnegative mask is exact. Return an unknown mask for a large index
 // or syntax deeper than the traversal budget.
-fun free-slots(t : expr, fuel : int) : div int64
+fun free-slots(^t : expr, fuel : int) : div int64
   val unknown = (-1).int64
   if fuel<=0 then return unknown
   fun merge(a : int64, b : int64)
@@ -235,7 +235,7 @@ fun as-natural(normalize : value -> <div,exn,search> value, v : value,z : int,k 
       _ -> Nothing
   go(v,0)
 
-pub fun head-step(name : int, d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
+pub fun head-step(name : int, ^d : decl, args : list<suspension>, normalize : value -> <div,exn,search> value) : <div,exn,search> maybe<value>
   match d.role
     Arithmetic(op,z,k,yes,no) -> native-arithmetic(normalize,name,op,z,k,yes,no,args)
     Eliminator(p,i,rs,_,_) -> literal-fold(normalize,p,i,rs,args)
@@ -252,7 +252,7 @@ pub fun in-whnf(v : value) : maybe<value>
     _ -> Nothing
 
 // A checked constructor spine already gives the expression of each field.
-pub fun field-from-body(g : globals, owner : int, field : int, record : value,
+pub fun field-from-body(^g : globals, owner : int, field : int, record : value,
                         outer : list<suspension>) : <div,exn> maybe<value>
   match head-of(record)
     Global(name,us) ->
@@ -278,7 +278,7 @@ pub fun field-from-body(g : globals, owner : int, field : int, record : value,
         Nothing -> Nothing
     _ -> Nothing
 
-pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : list<suspension>, from-prop : bool) : <div,exn,search> maybe<value>
+pub fun field-parameter(^g : globals, ctor : int, p : int, field : int, ^args : list<suspension>, from-prop : bool) : <div,exn,search> maybe<value>
   if from-prop then return Nothing
   fun at(t : expr, remaining : int) : <div,exn,search> maybe<value>
     match t
@@ -288,10 +288,10 @@ pub fun field-parameter(g : globals, ctor : int, p : int, field : int, args : li
       _ -> Nothing
   at(g.fetch(ctor).signature,p+field)
 
-pub fun proposition-sort(g : globals, a : value) : <div,exn,search> maybe<bool>
+pub fun proposition-sort(^g : globals, a : value) : <div,exn,search> maybe<bool>
   // A telescope ending in Sort u has that universe after saturation,
   // independently of the values used to instantiate its term binders.
-  fun result-sort(e : expr, args : list<suspension>) : div maybe<level>
+  fun result-sort(^e : expr, ^args : list<suspension>) : div maybe<level>
     match (e,args)
       (Pi(_,body,_),Cons(_,rest)) -> result-sort(body,rest)
       (Sort(u),Nil) -> Just(u)
@@ -311,7 +311,7 @@ fun same-levels(^l : list<level>, ^r : list<level>) : div bool
     (Cons(u,us),Cons(v,vs)) -> same-level(u,v) && same-levels(us,vs)
     _ -> False
 
-pub fun equivalent-levels(l : list<level>, r : list<level>) : <div,exn,search> bool
+pub fun equivalent-levels(^l : list<level>, ^r : list<level>) : <div,exn,search> bool
   match (l,r)
     ([],[]) -> True
     (Cons(u,us),Cons(v,vs)) -> equivalent(u,v) && equivalent-levels(us,vs)
@@ -414,7 +414,7 @@ fun application-prefix(^l : value, ^r : value, depth : int, budget : int, outer 
       val n = matching-budget(l,r,depth,budget)
       if n<0 then Unchecked else Equal-spine(n)
 
-noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth : int,
+noinline fun arguments-in-spine(^ops : judgments, ^g : globals, ty : value, depth : int,
                                left : list<suspension>, right : list<suspension>, checked : int) : <div,exn,search> bool
   match (left,right)
     (Cons(x,xs),Cons(y,ys)) ->
@@ -430,7 +430,7 @@ noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth 
     _ -> True
 
 // Each left argument instantiates the domain of the following argument.
-noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
+noinline fun compare-spines(^ops : judgments, ^g : globals, l : value, r : value,
                             depth : int, unchecked : int) : <div,exn,search> bool
   val Judgments(_,neutral,identical-head,_) = ops
   val (f,xs) = spine(l)
@@ -447,13 +447,13 @@ noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
   else
     identical-head(g,f,h,depth) && arguments-in-spine(ops,g,neutral(g,f,depth),depth,xs,ys,0)
 
-pub fun same-spine(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+pub fun same-spine(^ops : judgments, ^g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   compare-spines(ops,g,l,r,depth,0)
 
 // A pair of lambdas or products is already in weak-head normal form.
 // Its binder rule settles conversion in both directions. Retrying a failed
 // lambda comparison with eta would compare the same bodies a second time.
-pub noinline fun align-head(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> maybe<bool>
+pub noinline fun align-head(^ops : judgments, ^g : globals, l : value, r : value, depth : int) : <div,exn,search> maybe<bool>
   fun if-equal(ok){ if ok then Just(True) else Nothing }
   match (l,r)
     (Lambda(_),Lambda(_)) -> Just((ops.identical-head)(g,l,r,depth))
@@ -481,7 +481,7 @@ fun times(n : int, f : iteration) : iteration
     Times(m,h) -> if n*m > 1000000000 then Unknown else Times(n*m,h)
     _ -> if n==1 then f else Times(n,f)
 
-fun repeat-apply(g : globals, n : int, f : iteration, x : iter-arg) : <div,exn,search> iteration
+fun repeat-apply(^g : globals, n : int, f : iteration, x : iter-arg) : <div,exn,search> iteration
   checkpoint()
   match f
     Times(m,h) -> repeat-apply(g,n*m,h,x)
@@ -506,13 +506,13 @@ fun iter-lambda(body : expr, env : list<iter-arg>, s : substitution) : <div,exn,
     _ -> ()
   Function(body,env,s)
 
-fun iter-global(g : globals, n : int, us : list<level>) : <div,exn,search> iteration
+fun iter-global(^g : globals, n : int, us : list<level>) : <div,exn,search> iteration
   val d = g.fetch(n)
   match (d.role,d.definition)
     (Definition(_),Just(body)) -> iter-eval(g,body,[],instance-of(d,us))
     _ -> Atom(Global(n,us))
 
-fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
+fun iter-eval(^g : globals, e : expr, env : list<iter-arg>, s : substitution) : <div,exn,search> iteration
   checkpoint()
   match e
     Bound(i) -> env[i].unjust.force
@@ -522,7 +522,7 @@ fun iter-eval(g : globals, e : expr, env : list<iter-arg>, s : substitution) : <
     Let(_,x,b) -> iter-eval(g,b,Cons(delay{iter-eval(g,x,env,s)},env),s)
     _ -> Unknown
 
-fun iter-value(g : globals, v : value) : <div,exn,search> iteration
+fun iter-value(^g : globals, v : value) : <div,exn,search> iteration
   checkpoint()
   match v
     Global(n,us) -> iter-global(g,n,us)
@@ -542,10 +542,10 @@ fun same-iteration(l : iteration, r : iteration) : <div,exn,search> bool
       else same-iteration(x.force,Run(m - n,h,y))
     _ -> False
 
-pub fun iterators-agree(g : globals, x : value, y : value) : <div,exn,search> bool
+pub fun iterators-agree(^g : globals, x : value, y : value) : <div,exn,search> bool
   // Saturated higher-order definitions are candidates. Ordinary first-order
   // delta towers and primitive recursors use the usual conversion path.
-  fun higher-order(v : value) : <div,exn> bool
+  fun higher-order(^v : value) : <div,exn> bool
     match v
       Applied(Applied(_,_),_) -> match head-of(v)
         Global(n,_) -> match g.fetch(n).definition
@@ -568,7 +568,7 @@ pub fun ready-arguments-agree(^l : suspension, ^r : suspension) : bool
     (Ready(Natural(i,z,k)),Ready(Natural(j,w,h))) -> i==j && z==w && k==h
     _ -> False
 
-pub fun priority(g : globals, v : value) : <div,exn,search> int
+pub fun priority(^g : globals, ^v : value) : <div,exn,search> int
   match head-of(v)
     Global(n,_) -> match g.fetch(n).role
       Definition(rank) -> rank
@@ -634,7 +634,7 @@ fun same-domain(^l : expr, ^r : expr, fuel : int) : div bool
 
 // Read a global's checked telescope in one pass. A monomorphic constant
 // with the very same domain expression already has the required closed type.
-pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<suspension>,
+pub fun infer-application(^ops : judgments, ^g : globals, e : expr, env : list<suspension>,
                           depth : int, s : substitution, infer : expr -> <typing,declaration-typing,div,exn,search> value,
                           check : (expr,value) -> <typing,declaration-typing,div,exn,search> ()) : <typing,declaration-typing,div,exn,search> value
   fun gather(t : expr, args : list<expr>) : (expr,list<expr>)
@@ -652,7 +652,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
     Const(n,us) ->
       val d = g.fetch(n)
       val subst = instance-of(d,us.map(fn(u){instantiate(u,s)}))
-      fun declared-at(x : expr, domain : expr) : <div,exn> bool
+      fun declared-at(^x : expr, ^domain : expr) : <div,exn> bool
         match x
           Const(c,[]) ->
             val arg = g.fetch(c)
