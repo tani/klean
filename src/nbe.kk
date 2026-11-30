@@ -14,10 +14,12 @@ pub type value
   Local(depth : int, annotation : value)
   Global(name : int, us : list<level>)
   Applied(f : value, x : suspension)
-  Lambda(domain : suspension, body : closure)
-  Product(domain : suspension, body : closure)
+  Lambda(binder : closure)
+  Product(binder : closure)
 
+// The annotation lives in the outer scope. Only the body sees the argument.
 pub struct closure
+  annotation : expr
   term : expr
   locals : list<suspension>
   universes : substitution
@@ -68,16 +70,19 @@ pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn>
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
     App(f,x,_,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
-    Pi(a,b,_) -> Product(suspend(a,env,s),Closure(b,env,s))
-    Lam(a,b,_) -> Lambda(suspend(a,env,s),Closure(b,env,s))
+    Pi(a,b,_) -> Product(Closure(a,b,env,s))
+    Lam(a,b,_) -> Lambda(Closure(a,b,env,s))
     Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)
+
+pub fun domain-of(binder : closure) : <div,exn> value
+  evaluate(binder.annotation,binder.locals,binder.universes)
 
 pub fun open-body(c : closure, arg : suspension) : <div,exn> value
   evaluate(c.term,Cons(arg,c.locals),c.universes)
 
 pub fun apply-value(f : value, x : suspension) : <div,exn> value
   match f
-    Lambda(_,b) -> open-body(b,x)
+    Lambda(b) -> open-body(b,x)
     _ -> Applied(f,x)
 
 pub fun successor-argument(n : int, z : int, k : int, base : suspension, add : int) : suspension

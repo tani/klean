@@ -34,7 +34,10 @@ python3 tests/check.py ./result/bin/klean Init.ndjson
 ```
 
 The evaluator represents binders as closures and open variables as de Bruijn
-levels. Conversion compares semantic values and unfolds definitions on demand.
+levels. A binder captures one lexical environment for its annotation and body.
+Reading the domain evaluates the annotation in that environment. Applying the
+binder extends the environment with its argument. Conversion compares semantic
+values and unfolds definitions on demand.
 Both execution modes use the same typing and conversion rules, including
 proof irrelevance, function and structure eta, and recursor reduction.
 

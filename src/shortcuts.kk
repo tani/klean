@@ -109,7 +109,7 @@ fun literal-fold(normalize : value -> <div,exn,search> value, preamble : int, in
         _ -> return Nothing
       if count==0 then return Just(base.force-value)
       match step.force-value
-        Lambda(_,cl) -> match cl.term
+        Lambda(cl) -> match cl.term
           Lam(_,App(Const(c,[]),Bound(0),_,_),_) | c==k ->
             as-natural(normalize,base.force-value,z,k).map(fn(b){Natural(b+count,z,k)})
           _ -> Nothing
@@ -416,8 +416,8 @@ pub fun head-step(g : globals, name : int, us : list<level>, d : decl, args : li
 pub fun in-whnf(v : value) : maybe<value>
   match v
     VSort(_) -> Just(v)
-    Product(_,_) -> Just(v)
-    Lambda(_,_) -> Just(v)
+    Product(_) -> Just(v)
+    Lambda(_) -> Just(v)
     Natural(_,_,_) -> Just(v)
     Successors(_,_,_,_,_) -> Just(v)
     Local(_,_) -> Just(v)
@@ -543,8 +543,8 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
   if budget<=0 then return -1
   val rest = budget - 1
   fun matched(ok){ if ok then rest else -1 }
-  fun bodies(a : suspension, b : closure, e : closure, fuel : int)
-    val x = Ready(Local(depth,a.force-value))
+  fun bodies(dom : value, b : closure, e : closure, fuel : int)
+    val x = Ready(Local(depth,dom))
     matching-budget(open-body(b,x),open-body(e,x),depth+1,fuel)
   match (l,r)
     (Local(i,_),Local(j,_)) -> matched(i==j)
@@ -556,10 +556,11 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
       val n = matching-budget(f,h,depth,rest)
       if n<=0 then -1 else matching-arguments(x,y,depth,n)
     // The lambda judgment opens both bodies with the same fresh local.
-    (Lambda(a,b),Lambda(_,e)) -> bodies(a,b,e,rest)
-    (Product(a,b),Product(c,e)) ->
-      val n = matching-budget(a.force-value,c.force-value,depth,rest)
-      if n<=0 then -1 else bodies(a,b,e,n)
+    (Lambda(b),Lambda(e)) -> bodies(b.domain-of,b,e,rest)
+    (Product(b),Product(e)) ->
+      val dom = b.domain-of
+      val n = matching-budget(dom,e.domain-of,depth,rest)
+      if n<=0 then -1 else bodies(dom,b,e,n)
     _ -> -1
 
 val structural-budget = 1024
@@ -607,7 +608,7 @@ noinline fun arguments-in-spine(ops : judgments, g : globals, ty : value, depth 
       val Judgments(product,_,_,same-at) = ops
       if checked>0 then
         val body = match ty
-          Product(_,cod) -> cod
+          Product(cod) -> cod
           _ -> product(g,ty,depth).snd
         arguments-in-spine(ops,g,open-body(body,x),depth,xs,ys,checked - 1)
       else
@@ -751,7 +752,7 @@ fun iter-value(g : globals, v : value) : <div,exn,search> iteration
   match v
     Global(n,us) -> iter-global(g,n,us)
     Applied(f,x) -> repeat-apply(g,1,iter-value(g,f),delay{iter-value(g,x.force-value)})
-    Lambda(_,b) -> iter-lambda(b.term,b.locals.map(fn(x){delay{iter-value(g,x.force-value)}}),b.universes)
+    Lambda(b) -> iter-lambda(b.term,b.locals.map(fn(x){delay{iter-value(g,x.force-value)}}),b.universes)
     Local(_,_) -> Atom(v)
     _ -> Unknown
 

@@ -100,6 +100,16 @@ fun shared-lambda-type(p : plan, valid : bool) : <div,exn> ()
   val _ = declare(env,4,Decl([],left,Just(e),Definition(1)),Just(e))
   ()
 
+// Reification opens the inner binder under a fresh variable. Its annotation
+// still refers to the type parameter supplied by the outer binder.
+fun dependent-binders(p : plan) : <div,exn> ()
+  with interpret(p)
+  val universe = Sort(Succ(Param(1)))
+  val identity = Lam(universe,Lam(Bound(0),Bound(0)))
+  val inferred = inferred-expression(Empty,identity,[1])
+  fun agrees(domain){checked-equivalent(Empty,[1],inferred,Pi(universe,Pi(domain,Bound(1))))}
+  if !agrees(Bound(0)) || agrees(universe) then throw("incorrect captured binder domain")
+
 fun transparent-heads(p : plan) : <div,exn> ()
   with interpret(p)
   val t = Const(1,[])
@@ -116,6 +126,7 @@ fun transparent-heads(p : plan) : <div,exn> ()
 
 pub fun main()
   [Direct,Guided(By-height)].foreach fn(p)
+    dependent-binders(p)
     transparent-heads(p)
     shared-contexts(p,True)
     val rejected = try { shared-contexts(p,False) }
