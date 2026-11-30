@@ -170,7 +170,16 @@ fun unique(xs : list<int>) : bool
     Nil -> True
     Cons(x,rest) -> x > 0 && !rest.any(fn(i){i==x}) && unique(rest)
 
-fun add-declaration(a : archive, tag : string, j : json)
+pub type proof-selection
+  All-proofs
+  Proof-shard(index : int, workers : int)
+
+fun includes-proof(selection : proof-selection, ordinal : int) : bool
+  match selection
+    All-proofs -> True
+    Proof-shard(index,workers) -> ordinal % workers == index
+
+fun add-declaration(a : archive, tag : string, j : json, proofs : proof-selection)
   val n = name-at(a,j.member("name"))
   with try-exn-prepend(n.label)
   if n.symbol == 0 then throw("anonymous declaration")
@@ -193,7 +202,10 @@ fun add-declaration(a : archive, tag : string, j : json)
    else Ordinary
   val d = Decl(params,ty,body,reduction)
   val theorem = tag=="thm"
-  val checked = declare(a.environment,n.symbol,d,rhs,theorem)
+  // The theorem's checked signature is available to later declarations.
+  // The worker responsible for this proof uses the same preceding environment.
+  val proof-to-check = if theorem && !includes-proof(proofs,a.count) then Nothing else rhs
+  val checked = declare(a.environment,n.symbol,d,proof-to-check,theorem)
   val next = a.copy(environment=checked,count=a.count+1)
   with implementation { next.copy(environment=certify-reduction(a,n,tag,d,checked)) }
   next
@@ -421,7 +433,8 @@ fun add-family(a : archive, j : json)
           else throw("unsupported parameterized nested family")
   a.copy(environment=g,count=a.count+cs.length+rs.length+1)
 
-pub fun record(a : archive, row : json, p : plan) : <div,exn> archive
+pub fun record(a : archive, row : json, p : plan,
+               proofs : proof-selection = All-proofs) : <div,exn> archive
   with interpret(p)
   match row
     Application-row(id,f,x) ->
@@ -434,9 +447,10 @@ pub fun record(a : archive, row : json, p : plan) : <div,exn> archive
       val a-type = a.expressions.fetch(domain)
       val e = a.expressions.fetch(body)
       put-expression(a,id,if product then Pi(a-type,e,id) else Lam(a-type,e,id))
-    _ -> record-json(a,row)
+    _ -> record-json(a,row,proofs)
 
-pub fun record-json(a : archive, row : json) : <div,exn,search> archive
+pub fun record-json(a : archive, row : json,
+                    proofs : proof-selection = All-proofs) : <div,exn,search> archive
   val fs = row.fields
   if !a.header then
     if fs.length!=1 then throw("expected a single metadata record")
@@ -453,7 +467,7 @@ pub fun record-json(a : archive, row : json) : <div,exn,search> archive
         val e = Entry(n.symbol,Decl(ps,expr-at(a,j.member("type")),Nothing,Ordinary))
         val g = check-quotient(a.environment,e,j.member("kind").text,fn(path){builtin(a,path)})
         a.copy(environment=g,count=a.count+1)
-      _ -> add-declaration(a,tag,j)
+      _ -> add-declaration(a,tag,j,proofs)
     [p,q] ->
       val ((index,k),(tag,j)) = if p.fst == "ie" || p.fst == "in" || p.fst == "il" then (p,q) else (q,p)
       match index

@@ -33,7 +33,7 @@
             version = "0.1.0";
             src = ./src;
 
-            nativeBuildInputs = [ pkgs.koka pkgs.clang ]
+            nativeBuildInputs = [ pkgs.koka pkgs.clang pkgs.makeWrapper ]
               ++ pkgs.lib.optionals linux [ pkgs.lld ]
               ++ pkgs.lib.optional train pkgs.llvmPackages.llvm;
             buildInputs = [ pkgs.yyjson ];
@@ -54,6 +54,8 @@
             installPhase = ''
               runHook preInstall
               install -Dm755 klean "$out/bin/klean"
+              install -Dm755 klean-parallel "$out/bin/klean-parallel"
+              wrapProgram "$out/bin/klean-parallel" --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.coreutils ]}
               runHook postInstall
             '';
 
@@ -81,6 +83,7 @@
           '';
           kernel = pkgs.runCommand "klean-regression" {} ''
             ${pkgs.python3}/bin/python ${self}/tests/check.py ${self.packages.${system}.klean}/bin/klean
+            ${pkgs.python3}/bin/python ${self}/tests/parallel.py ${self.packages.${system}.klean}/bin
             touch "$out"
           '';
         });

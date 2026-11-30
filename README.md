@@ -12,6 +12,30 @@ nix build path:.
 python3 tests/check.py ./result/bin/klean
 ```
 
+## Parallel verification
+
+Build with `nix build path:.` and run `./result/bin/klean-parallel 8 Init.ndjson`.
+The launcher copies the export to a private snapshot and starts the requested
+number of processes. Every process checks the declaration signatures and
+the non-theorem declarations. A theorem proof is checked by the process
+selected by its declaration ordinal modulo the number of processes. The
+launcher reports success after all processes accept the snapshot.
+
+Each proof is checked against the same prefix of declarations as in the
+serial checker. A worker can register a theorem with a checked signature
+before its proof has passed on another worker. A declaration never sees
+itself or a later declaration in its environment. Since the launcher
+requires every proof to pass, acceptance establishes validity in declaration
+order. The worker command reports how many declarations it scanned.
+
+The process implementation repeats decoding and environment construction
+in each worker. To scale to more cores, use a single ordered reader and
+pass batches of proof obligations with their persistent environment
+prefixes to a bounded thread pool. Per-thread reduction state stays local.
+On systems with multiple NUMA nodes, processes can own local environment
+copies and divide proof work among their thread pools. The batch and pool
+sizes can then follow the machine's topology and the export's workload.
+
 To reproduce the integration input, run these commands in the
 [lean4export checkout used for the test](https://github.com/leanprover/lean4export/tree/df81913eee5519d5a88ae5b0fd701b5298cc29ab).
 
