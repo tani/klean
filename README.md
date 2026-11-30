@@ -22,7 +22,22 @@ proof-checking workers and defaults to 1. Workers pull proofs from a shared
 queue after the export has been read.
 
 Use `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS`, and `KOKAFLAGS` to configure
-the build. Run `make clean` before changing flags.
+the build. Run `make clean` before changing the compiler, flags, or
+the `PGO_INPUT` path.
+
+Build with profile-guided optimization using a representative Lean export.
+Training uses one worker and defaults to `Init.ndjson`.
+
+```sh
+make build/bin/kleanopt CC=gcc PGO_INPUT=Init.ndjson
+make build/bin/kleanopt CC=clang PGO_INPUT=Init.ndjson
+```
+
+The profile targets are `build/.pgo/gcc/profile.stamp` and
+`build/.pgo/clang/default.profdata`. Changes to source files or the
+training export trigger a rebuild.
+
+For Clang, put a matching `llvm-profdata` on `PATH` or set `LLVM_PROFDATA`.
 
 ## Benchmark
 
