@@ -57,6 +57,16 @@ def check_profile(path, *flags):
     times = [int(row[1]) for row in slow]
     assert times == sorted(times, reverse=True)
     assert all(len(row) == 4 and row[2] in kinds and row[3] for row in slow)
+    conversions = [row for row in rows if row[0] == "slow-conversion"]
+    assert [row[3] for row in conversions] == [row[3] for row in slow]
+    costs = [(int(n), int(ns)) for _, n, ns, _ in conversions]
+    assert all(n >= 0 and ns >= 0 and (n or ns == 0) for n, ns in costs)
+    total_calls, total_ns = phases["full-conversion"]
+    sums = sum(n for n, _ in costs), sum(ns for _, ns in costs)
+    if len(slow) == sum(kinds.values()):
+        assert sums == (total_calls, total_ns)
+    else:
+        assert sums[0] <= total_calls and sums[1] <= total_ns
     if path.stem == "foundations":
         assert ("inductive", '"Nat"') in {(row[2], row[3]) for row in slow}
 

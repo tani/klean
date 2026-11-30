@@ -34,6 +34,8 @@ struct sample
   micros : int
   kind : string
   name : string
+  conversions : int
+  conversion-nanos : int
 
 fun account(groups : list<group>, tag : string, elapsed : int) : list<group>
   match groups
@@ -51,6 +53,7 @@ pub fun profiled-file(path : string, p : plan, compact : bool)
   var groups : list<group> := []
   var top : list<sample> := []
   val phases = ["structural","definitions","full-conversion"]
+  val full = 2
   var calls := vector(phases.length,0)
   var nanos := vector(phases.length,0)
   fun check-declaration(a : archive, row : json)
@@ -64,7 +67,7 @@ pub fun profiled-file(path : string, p : plan, compact : bool)
         val i = match phase
           Structural -> 0
           Definitions -> 1
-          Full-conversion -> 2
+          Full-conversion -> full
         calls[i] := calls[i] + 1
         nanos[i] := nanos[i] + elapsed
     record-json(a,row)
@@ -72,11 +75,15 @@ pub fun profiled-file(path : string, p : plan, compact : bool)
   val checked = fold-file(path,initial(),fn(a,row){
     match row
       Obj([(tag,info)]) | a.header ->
+        val previous-calls = calls[full]
+        val previous-nanos = nanos[full]
         val before = now-us()
         val next = check-declaration(a,row)
         val elapsed = now-us() - before
         groups := account(groups,tag,elapsed)
-        top := slowest(top,Sample(elapsed,tag,declaration-label(next,tag,info)),10)
+        val item = Sample(elapsed,tag,declaration-label(next,tag,info),
+                          calls[full] - previous-calls,nanos[full] - previous-nanos)
+        top := slowest(top,item,10)
         next
       _ -> record(a,row,p)
   },compact)
@@ -92,4 +99,5 @@ pub fun profiled-file(path : string, p : plan, compact : bool)
     report("kind\t" ++ g.kind ++ "\t" ++ g.records.show ++ "\t" ++ g.micros.show)
   top.foreach fn(s)
     report("slow\t" ++ s.micros.show ++ "\t" ++ s.kind ++ "\t" ++ s.name.show)
+    report("slow-conversion\t" ++ s.conversions.show ++ "\t" ++ s.conversion-nanos.show ++ "\t" ++ s.name.show)
   checked

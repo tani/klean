@@ -52,7 +52,10 @@ declaration records. `other_us` includes reading, decoding, building the
 expression tables, and profiler bookkeeping. Each `kind` row gives a tag,
 record count and CPU time. An inductive block counts as one record here.
 The ten `slow` rows with the highest CPU times give the time, tag and quoted
-declaration name. Small exports can have fewer rows. Combine `--profile`
+declaration name. Each is followed by a `slow-conversion` row with the
+number of full conversions, their total elapsed nanoseconds, and the same
+name. These rows distinguish many short conversions from a few expensive
+ones within a declaration. Small exports can have fewer rows. Combine `--profile`
 with `--theory` to measure the direct rules on a terminating input.
 
 Each `comparison` row gives the phase, call count and elapsed nanoseconds
