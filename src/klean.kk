@@ -19,7 +19,7 @@ val usage = "usage: klean [-J N] [--] FILE.ndjson..."
 
 fun verify(path : string, workers : int)
   val p = Guided(By-height)
-  val archive = fold-file(path,initial(),fn(a,row){ record(a,row,p) },True)
+  val archive = fold-file(path,initial(),fn(a,row){ record(a,row,p) })
   if !archive.header then throw("empty export")
   val jobs = archive.pending.reverse
   val worker-count = min(workers,jobs.length)

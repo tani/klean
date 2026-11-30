@@ -1,7 +1,7 @@
 # klean
 
 A Lean 4 kernel checker written in Koka using normalization by evaluation.
-It accepts lean4export 3.1.0 NDJSON files.
+It accepts lean4export 3.1.0 NDJSON files and assumes object keys are unique.
 
 Use exports from trusted Lean libraries. Six reserved `Nat` operations use
 built-in reduction once their declared types match. Their bodies are assumed

@@ -31,42 +31,22 @@ static void klean_close(intptr_t handle) {
   free(r);
 }
 
-static int klean_key_cmp(const void* a, const void* b) {
-  return strcmp(*(const char* const*)a, *(const char* const*)b);
-}
-
-// Export objects require unique keys (including after JSON escape decoding).
-// Sort wide objects to avoid a quadratic scan on untrusted input.
+// The exporter supplies unique keys. Check the limits of the recursive
+// decoder and the integer representation before converting to Koka values.
 static bool klean_valid(yyjson_val* v, size_t depth) {
   if (depth > 2048) return false;
   size_t i, n;
   yyjson_val* item;
   if (yyjson_is_obj(v)) {
-    n = yyjson_obj_size(v);
-    const char* small[12];
-    const char** keys = n <= 12 ? small : calloc(n, sizeof(*keys));
-    if (!keys) return false;
-    bool ok = true;
     yyjson_val* key;
-    yyjson_obj_foreach(v, i, n, key, item) {
-      keys[i] = yyjson_get_str(key);
-      if (memchr(keys[i], 0, yyjson_get_len(key)) || !klean_valid(item,depth+1)) { ok = false; break; }
-      if (n <= 12) {
-        for (size_t j = 0; j < i; ++j) if (!strcmp(keys[i],keys[j])) { ok = false; break; }
-        if (!ok) break;
-      }
+    yyjson_obj_foreach(v,i,n,key,item) {
+      if (memchr(yyjson_get_str(key),0,yyjson_get_len(key)) || !klean_valid(item,depth+1))
+        return false;
     }
-    if (n > 12) {
-      if (ok) {
-        qsort(keys,n,sizeof(*keys),klean_key_cmp);
-        for (size_t j = 1; j < n; ++j) if (!strcmp(keys[j-1],keys[j])) { ok = false; break; }
-      }
-      free(keys);
+  } else if (yyjson_is_arr(v)) {
+    yyjson_arr_foreach(v,i,n,item) {
+      if (!klean_valid(item,depth+1)) return false;
     }
-    return ok;
-  }
-  if (yyjson_is_arr(v)) {
-    yyjson_arr_foreach(v,i,n,item) if (!klean_valid(item,depth+1)) return false;
   }
   return !yyjson_is_real(v) && !(yyjson_is_uint(v) && yyjson_get_uint(v) > INT64_MAX);
 }
@@ -108,7 +88,7 @@ static kk_ndjson__json klean_value(yyjson_val* v, kk_context_t* ctx) {
         kk_box_t pair = kk_std_core_types__tuple2_box(kk_std_core_types__new_Tuple2(name, value, ctx), ctx);
         xs = kk_std_core_types__new_Cons(kk_reuse_null,0,pair,xs,ctx);
       }
-      // Keys are unique and object lookup is independent of member order.
+      // The export schema gives object members no order.
       return kk_ndjson__new_Obj(kk_reuse_null, 0, xs, ctx);
     case YYJSON_TYPE_ARR:
       yyjson_arr_foreach(v,i,n,item)
@@ -121,48 +101,8 @@ static kk_ndjson__json klean_value(yyjson_val* v, kk_context_t* ctx) {
   }
 }
 
-static kk_ndjson__json klean_document(intptr_t handle, bool compact_expressions, kk_context_t* ctx) {
+static kk_ndjson__json klean_document(intptr_t handle, kk_context_t* ctx) {
   klean_reader* r = (klean_reader*)handle;
   yyjson_val* row = yyjson_doc_get_root(r->doc);
-  if (compact_expressions && yyjson_obj_size(row) == 2) {
-    yyjson_val* index = yyjson_obj_get(row,"ie");
-    yyjson_val* app = yyjson_obj_get(row,"app");
-    if (yyjson_is_int(index) && yyjson_obj_size(app) == 2) {
-      yyjson_val* f = yyjson_obj_get(app,"fn");
-      yyjson_val* x = yyjson_obj_get(app,"arg");
-      if (yyjson_is_int(f) && yyjson_is_int(x)) {
-        int64_t id = yyjson_get_sint(index);
-        int64_t fn = yyjson_get_sint(f);
-        int64_t arg = yyjson_get_sint(x);
-        if (id >= 0 && fn >= 0 && arg >= 0) {
-          return kk_ndjson__new_Application_row(kk_reuse_null,0,
-            kk_integer_from_int64(id,ctx), kk_integer_from_int64(fn,ctx),
-            kk_integer_from_int64(arg,ctx), ctx);
-        }
-      }
-    }
-    if (yyjson_is_int(index) && yyjson_get_sint(index) >= 0) {
-      yyjson_val* binder = yyjson_obj_get(row,"forallE");
-      bool product = binder != NULL;
-      if (!product) binder = yyjson_obj_get(row,"lam");
-      if (yyjson_obj_size(binder) == 4) {
-        yyjson_val* name = yyjson_obj_get(binder,"name");
-        yyjson_val* domain = yyjson_obj_get(binder,"type");
-        yyjson_val* body = yyjson_obj_get(binder,"body");
-        yyjson_val* info = yyjson_obj_get(binder,"binderInfo");
-        if (yyjson_is_int(name) && yyjson_get_sint(name) >= 0 &&
-            yyjson_is_int(domain) && yyjson_get_sint(domain) >= 0 &&
-            yyjson_is_int(body) && yyjson_get_sint(body) >= 0 &&
-            (yyjson_equals_str(info,"default") || yyjson_equals_str(info,"implicit") ||
-             yyjson_equals_str(info,"strictImplicit") || yyjson_equals_str(info,"instImplicit"))) {
-          return kk_ndjson__new_Binder_row(kk_reuse_null,0,
-            kk_integer_from_int64(yyjson_get_sint(index),ctx), product,
-            kk_integer_from_int64(yyjson_get_sint(name),ctx),
-            kk_integer_from_int64(yyjson_get_sint(domain),ctx),
-            kk_integer_from_int64(yyjson_get_sint(body),ctx), ctx);
-        }
-      }
-    }
-  }
   return klean_value(row,ctx);
 }

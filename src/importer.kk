@@ -282,18 +282,7 @@ fun add-family(a : archive, j : json)
 
 pub fun record(a : archive, row : json, p : plan) : <div,exn> archive
   with interpret(p)
-  match row
-    Application-row(id,f,x) ->
-      if !a.header then throw("expected a single metadata record")
-      val e = export-application(a.expressions.fetch(f),a.expressions.fetch(x),id)
-      put-expression(a,id,e)
-    Binder-row(id,product,name,domain,body) ->
-      if !a.header then throw("expected a single metadata record")
-      val _ = a.names.fetch(name)
-      val a-type = a.expressions.fetch(domain)
-      val e = a.expressions.fetch(body)
-      put-expression(a,id,if product then Pi(a-type,e,id) else Lam(a-type,e,id))
-    _ -> record-json(a,row)
+  record-json(a,row)
 
 fun record-json(a : archive, row : json) : <div,exn,search> archive
   val fs = row.fields
