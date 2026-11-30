@@ -1,45 +1,38 @@
+CC ?= cc
 KOKA ?= koka
 PYTHON ?= python3
-PREFIX ?= /usr/local
+prefix ?= /usr/local
+bindir ?= $(prefix)/bin
 BUILD_DIR ?= build
-BINDIR := $(abspath $(BUILD_DIR)/bin)
+
+BIN := $(BUILD_DIR)/bin
 SOURCES := $(wildcard src/*.kk src/*.c src/*.h)
-
-ifeq ($(shell uname -s),Linux)
-ifeq ($(origin CC),default)
-CC := gcc
-endif
-KLEAN_CFLAGS ?= -O3 -march=native -mtune=native -flto
-endif
-
-YYJSON_DIR := $(abspath vendor/yyjson)
-YYJSON_SOURCES := $(YYJSON_DIR)/yyjson.c $(YYJSON_DIR)/yyjson.h
+YYJSON := vendor/yyjson/yyjson.c vendor/yyjson/yyjson.h
+C_BACKEND = --cc="$(CC)" --ccopts="$(CPPFLAGS) $(CFLAGS)" --cclinkopts="$(LDFLAGS)"
 
 .PHONY: all check install clean
 
-all: $(BINDIR)/klean
+all: $(BIN)/klean
 
-$(BINDIR)/klean: $(SOURCES) $(YYJSON_SOURCES) Makefile
-	mkdir -p "$(BINDIR)"
-	cd src && $(KOKA) -r -O3 --cc="$(CC)" --ccincdir="$(YYJSON_DIR)" \
-		--ccopts="$(KLEAN_CFLAGS) $(CPPFLAGS) $(CFLAGS)" \
-		--cclinkopts="$(KLEAN_CFLAGS) $(LDFLAGS)" \
-		--builddir="$(abspath $(BUILD_DIR)/.koka)" -o "$@" klean.kk
+$(BIN)/klean: src/klean.kk $(SOURCES) $(YYJSON) Makefile
+	mkdir -p "$(@D)"
+	$(KOKA) -r -O3 $(KOKAFLAGS) $(C_BACKEND) -isrc --ccincdir=vendor/yyjson \
+		--builddir="$(BUILD_DIR)/.koka" -o "$@" "$<"
 
-$(BINDIR)/%spec: tests/%spec.kk $(SOURCES) Makefile
-	mkdir -p "$(BINDIR)"
-	$(KOKA) -isrc --builddir="$(abspath $(BUILD_DIR)/.koka-tests)/$*" -o "$@" "$<"
+$(BIN)/%spec: tests/%spec.kk $(SOURCES) Makefile
+	mkdir -p "$(@D)"
+	$(KOKA) $(KOKAFLAGS) $(C_BACKEND) -isrc --builddir="$(BUILD_DIR)/.koka-tests/$*" -o "$@" "$<"
 
-check: all $(BINDIR)/sha256spec $(BINDIR)/searchspec
-	"$(BINDIR)/sha256spec"
-	$(PYTHON) -c 'import subprocess, sys; subprocess.run([sys.argv[1]], check=True, timeout=15)' "$(BINDIR)/searchspec"
-	$(PYTHON) tests/check.py "$(BINDIR)/klean"
-	$(PYTHON) tests/parallel.py "$(BINDIR)"
+check: all $(BIN)/sha256spec $(BIN)/searchspec
+	"$(BIN)/sha256spec"
+	$(PYTHON) -c 'import subprocess, sys; subprocess.run([sys.argv[1]], check=True, timeout=15)' "$(BIN)/searchspec"
+	$(PYTHON) tests/check.py "$(BIN)/klean"
+	$(PYTHON) tests/parallel.py "$(BIN)"
 
 install: all
-	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 755 "$(BINDIR)/klean" "$(DESTDIR)$(PREFIX)/bin"
+	install -d "$(DESTDIR)$(bindir)"
+	install -m 755 "$(BIN)/klean" "$(DESTDIR)$(bindir)"
 
 clean:
-	rm -rf "$(abspath $(BUILD_DIR)/.koka)" "$(abspath $(BUILD_DIR)/.koka-tests)"
-	rm -f "$(BINDIR)/klean" "$(BINDIR)/sha256spec" "$(BINDIR)/searchspec"
+	$(RM) -r "$(BUILD_DIR)/.koka" "$(BUILD_DIR)/.koka-tests"
+	$(RM) "$(BIN)/klean" "$(BIN)/sha256spec" "$(BIN)/searchspec"

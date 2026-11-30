@@ -192,7 +192,14 @@ Build with GNU Make, Koka, and a C compiler. Koka builds the bundled
 yyjson 0.13.0 source through the NDJSON reader's C integration. [Upstream release](https://github.com/ibireme/yyjson/tree/0.13.0)
 The regression suite also requires Python 3.
 
-On Linux, Make defaults to GCC and passes
-`-O3 -march=native -mtune=native -flto` for C compilation and linking.
-Override `CC` or `KLEAN_CFLAGS` to use a different compiler or target.
-Run `make install` to install the executable under `PREFIX`.
+Set `CC`, `CPPFLAGS`, `CFLAGS`, and `LDFLAGS` to customize the C build.
+Use `KOKAFLAGS` for additional Koka options.
+For example, enable GCC's native tuning and link-time optimization with
+
+```sh
+CC=gcc CFLAGS='-O3 -march=native -mtune=native -flto' LDFLAGS='-flto' make
+```
+
+Use `make clean` before changing build flags. Run `make install` to install
+into `/usr/local/bin`. Set `prefix` or `bindir` to choose the destination and
+`DESTDIR` to stage an installation.
