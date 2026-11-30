@@ -252,66 +252,67 @@ fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bo
 
 // Checking a lambda against a known product avoids quoting its inferred
 // codomain, and makes the scope of its fresh neutral explicit.
-fun check(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <closed-typing,div,exn,search> ()
+fun check(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <closed-typing,div,exn,search> ()
   with typing-scope
-  check-here(g,e,expected,env,types,depth,s)
+  check-here(g,e,expected,env,depth,s)
 
-fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> ()
+fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> ()
   match e
     Lam(a,b,id) ->
       with shared-check(id,expected,depth)
       val (dom,cod) = product-of(g,expected,depth)
-      val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
+      val _ = sort-of(g,infer-here(g,a,env,depth,s),depth)
       if !equate(g,dom,evaluate(a,env,s),depth) then throw("lambda domain mismatch")
       val x = Ready(Local(depth,dom))
-      check(g,b,open-body(cod,x),Cons(x,env),Cons(dom,types),depth+1,s)
+      check(g,b,open-body(cod,x),Cons(x,env),depth+1,s)
     Let(a,x,b) ->
-      val _ = sort-of(g,infer-here(g,a,env,types,depth,s),depth)
+      val _ = sort-of(g,infer-here(g,a,env,depth,s),depth)
       val dom = evaluate(a,env,s)
-      check-here(g,x,dom,env,types,depth,s)
-      check(g,b,expected,Cons(suspend(x,env,s),env),Cons(dom,types),depth+1,s)
+      check-here(g,x,dom,env,depth,s)
+      check(g,b,expected,Cons(Defined(dom,suspend(x,env,s)),env),depth+1,s)
     _ ->
-      val actual = infer-here(g,e,env,types,depth,s)
+      val actual = infer-here(g,e,env,depth,s)
       if !equate(g,expected,actual,depth) then throw("type mismatch, expected " ++ describe(g,expected,6,depth) ++ ", inferred " ++ describe(g,actual,6,depth))
 
-fun infer(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <closed-typing,div,exn,search> value
+fun infer(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <closed-typing,div,exn,search> value
   with typing-scope
-  infer-here(g,e,env,types,depth,s)
+  infer-here(g,e,env,depth,s)
 
-fun infer-here(g : globals, e : expr, env : list<suspension>, types : list<value>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> value
+fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> value
   fun local-eval(t){ evaluate(t,env,s) }
-  fun local-infer(t){ infer-here(g,t,env,types,depth,s) }
+  fun local-infer(t){ infer-here(g,t,env,depth,s) }
   match e
     NatLit(_,z,_) -> neutral-type(g,Global(z,[]),depth)
     Proj(n,i,r) -> projection-type(g,n,i,local-eval(r),local-infer(r),depth,True)
-    Bound(i) -> match types[i]
-      Just(a) -> a
-      Nothing -> throw("unbound variable " ++ i.show)
+    Bound(i) -> match env[i]
+      Just(Ready(Local(_,a))) -> a
+      Just(Defined(a,_)) -> a
+      _ -> throw("unbound variable " ++ i.show)
     Sort(u) -> VSort(Succ(instantiate(u,s)))
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
     App(f,x,id,slots) ->
       with shared-type(id,slots==0.int64)
-      with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,types,depth,s)}) }
+      with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)
-      check-here(g,x,dom,env,types,depth,s)
+      check-here(g,x,dom,env,depth,s)
       open-body(cod,suspend(x,env,s))
     Pi(a,b,id) ->
       with shared-type(id,False)
       val u = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
-      val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1,s)
+      val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)
       VSort(Imax(u,sort-of(g,cod,depth+1)))
     Lam(a,b,id) ->
       with shared-type(id,False)
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
-      val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1,s)
+      val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)
       Product(Closure(a,quote(g,cod,depth+1),env,s))
     Let(a,x,b) ->
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
-      check-here(g,x,dom,env,types,depth,s)
-      infer(g,b,Cons(suspend(x,env,s),env),Cons(dom,types),depth+1,s)
+      check-here(g,x,dom,env,depth,s)
+      infer(g,b,Cons(Defined(dom,suspend(x,env,s)),env),depth+1,s)
 
 fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
   match v
@@ -332,11 +333,11 @@ fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
 pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn,search> globals
   with closed-typing-scope
   val s = d.params.map(fn(i){ (i,Param(i)) })
-  val universe = sort-of(g,infer(g,d.signature,[],[],0,s),0)
+  val universe = sort-of(g,infer(g,d.signature,[],0,s),0)
   if theorem && !equivalent(universe,Zero) then throw("theorem type must be a proposition")
   match rhs
     Just(e) ->
-      check(g,e,evaluate(d.signature,[],s),[],[],0,s)
+      check(g,e,evaluate(d.signature,[],s),[],0,s)
     Nothing -> ()
   with implementation { g.put(n,note-field-selector(forwarding(g,d))) }
   g.put(n,d)
@@ -352,19 +353,19 @@ pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search
 pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
   with closed-typing-scope
   val s = d.params.map(fn(n){ (n,Param(n)) })
-  fun go(e : expr, env : list<suspension>, types : list<value>, depth : int) : <closed-typing,div,exn,search> list<level>
+  fun go(e : expr, env : list<suspension>, depth : int) : <closed-typing,div,exn,search> list<level>
     match e
       Pi(a,b,_) ->
-        val u = sort-of(g,infer(g,a,env,types,depth,s),depth)
+        val u = sort-of(g,infer(g,a,env,depth,s),depth)
         val dom = evaluate(a,env,s)
-        Cons(u,go(b,Cons(Ready(Local(depth,dom)),env),Cons(dom,types),depth+1))
+        Cons(u,go(b,Cons(Ready(Local(depth,dom)),env),depth+1))
       _ -> []
-  go(d.signature,[],[],0)
+  go(d.signature,[],0)
 
 pub fun checked-equivalent(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
   with closed-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
-  equate(g,infer(g,l,[],[],0,s),infer(g,r,[],[],0,s),0) &&
+  equate(g,infer(g,l,[],0,s),infer(g,r,[],0,s),0) &&
     equate(g,evaluate(l,[],s),evaluate(r,[],s),0)
 
 fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> string
@@ -384,7 +385,7 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> s
 pub fun inferred-expression(g : globals, e : expr, params : list<int>) : <div,exn,search> expr
   with closed-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
-  quote(g,infer(g,e,[],[],0,s),0)
+  quote(g,infer(g,e,[],0,s),0)
 
 pub fun telescope-level(g : globals, d : decl) : <div,exn,search> level
   val s = d.params.map(fn(i){(i,Param(i))})

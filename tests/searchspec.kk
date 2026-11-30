@@ -136,10 +136,30 @@ fun transparent-heads(p : plan) : <div,exn> ()
   fun agrees(f){ checked-equivalent(g,[],term(4,2),term(f,3)) }
   if !agrees(5) || agrees(6) || agrees(7) then throw("invalid transparent head comparison")
 
+fun let-contexts(p : plan) : <div,exn> ()
+  with interpret(p)
+  val universe = Sort(Succ(Zero))
+  val t = Const(1,[])
+  val u = Const(2,[])
+  fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
+  val g = ax(ax(ax(Empty,1,universe),2,universe),3,t)
+  // let A : Type := T; let a : A := x; fun (_ : U) => a
+  val term = Let(universe,t,Let(Bound(0),Const(3,[]),Lam(u,Bound(1))))
+  val ty = Pi(u,t)
+  val inferred = inferred-expression(g,term,[])
+  if !checked-equivalent(g,[],inferred,ty) then throw("incorrect let type")
+  fun check(result){ declare(g,4,Decl([],result,Just(term),Definition(1)),Just(term)) }
+  val _ = check(ty)
+  val wrong = try{check(Pi(u,u))}
+  match wrong
+    Error(_) -> ()
+    Ok(_) -> throw("lost a let annotation under a lambda")
+
 pub fun main()
   binder-conversion(Direct,3)
   binder-conversion(Guided(By-height),24)
   [Direct,Guided(By-height)].foreach fn(p)
+    let-contexts(p)
     dependent-binders(p)
     transparent-heads(p)
     shared-contexts(p,True)

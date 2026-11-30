@@ -27,6 +27,9 @@ pub struct closure
 // Beta evaluation only needs its lexical environment. A suspension can be
 // forced independently of the handler that chooses conversion steps.
 pub type suspension
+  // A checked let carries its declared type. For a lambda or product binder,
+  // the fresh Local already carries the type needed by variable inference.
+  Defined(annotation : value, rhs : suspension)
   Ready(result : value)
   Deferred(computation : delayed<<div,exn>,value>)
   From-application(origin : int, slots : int64, locals : list<suspension>,
@@ -38,6 +41,7 @@ pub inline fun defer(action : () -> <div,exn> value) : suspension
 pub inline fun force-value(x : suspension) : <div,exn> value
   match x
     Ready(v) -> v
+    Defined(_,rhs) -> rhs.force-value
     Deferred(thunk) -> thunk.force
     From-application(_,_,_,_,thunk) -> thunk.force
 
@@ -55,7 +59,9 @@ fun local-at(^env : list<suspension>, i : int, original : int) : <div,exn> suspe
 // delayed lookup at every beta step creates a chain of redundant thunks.
 pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> suspension
   match e
-    Bound(i) -> local-at(env,i,i)
+    Bound(i) -> match local-at(env,i,i)
+      Defined(_,rhs) -> rhs
+      x -> x
     Const(n,[]) -> Ready(Global(n,[]))
     NatLit(i,z,k) -> Ready(Natural(i,z,k))
     Sort(Zero) -> Ready(VSort(Zero))
