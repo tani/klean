@@ -67,49 +67,43 @@ pub fun shared-type(id : int, closed : bool, rule : () -> <typing,declaration-ty
 
 // Locals at equal levels in different typing contexts can have different
 // types. Require their annotations to agree recursively, including the
-// types of any older locals reached from a dependent annotation. Return
-// the remaining node budget on success so sibling comparisons share it.
-fun typed-shape(^a : value, ^b : value, fuel : int) : div int
-  if fuel<=0 then return -1
-  val rest = fuel - 1
-  fun matched(ok){ if ok then rest else -1 }
+// types of any older locals reached from a dependent annotation. The search
+// handler bounds the whole traversal, including nested environments.
+fun typed-shape(^a : value, ^b : value) : <div,search> bool
+  checkpoint()
   match (a,b)
-    (VSort(u),VSort(v)) -> matched(same-level(u,v))
-    (Global(n,us),Global(m,vs)) -> matched(n==m && same-levels(us,vs))
-    (Local(i,t),Local(j,s)) | i==j -> typed-shape(t,s,rest)
-    (Product(c),Product(e)) -> typed-closure(c,e,rest)
-    (Lambda(c),Lambda(e)) -> typed-closure(c,e,rest)
-    (Natural(i,z,k),Natural(j,w,h)) -> matched(i==j && z==w && k==h)
-    (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> typed-shape(x,y,rest)
-    (Applied(f,x),Applied(h,y)) ->
-      val available = typed-shape(f,h,rest)
-      if available<0 then -1 else typed-argument(x,y,available)
-    _ -> -1
+    (VSort(u),VSort(v)) -> same-level(u,v)
+    (Global(n,us),Global(m,vs)) -> n==m && same-levels(us,vs)
+    (Local(i,t),Local(j,s)) -> i==j && typed-shape(t,s)
+    (Product(c),Product(e)) -> typed-closure(c,e)
+    (Lambda(c),Lambda(e)) -> typed-closure(c,e)
+    (Natural(i,z,k),Natural(j,w,h)) -> i==j && z==w && k==h
+    (Projected(n,i,x),Projected(m,j,y)) -> n==m && i==j && typed-shape(x,y)
+    (Applied(f,x),Applied(h,y)) -> typed-shape(f,h) && typed-argument(x,y)
+    _ -> False
 
-fun typed-closure(c : closure, d : closure, fuel : int) : div int
-  if fuel<=0 || c.source<0 || c.source!=d.source then return -1
+fun typed-closure(c : closure, d : closure) : <div,search> bool
+  if c.source<0 || c.source!=d.source then return False
   // Only the body has an additional bound variable.
   val dom = free-slots(c.annotation,4)
   val body = free-slots(c.term,4)
-  if dom.is-neg || body.is-neg || !same-substitution(c.universes,d.universes) then return -1
-  compare-free-locals(c.locals,d.locals,dom.or(body.shr(1)),fuel)
+  !dom.is-neg && !body.is-neg && same-substitution(c.universes,d.universes) &&
+    same-free-locals(c.locals,d.locals,dom.or(body.shr(1)))
 
-fun typed-argument(^x : suspension, ^y : suspension, fuel : int) : div int
-  if fuel<=0 then return -1
+fun typed-argument(^x : suspension, ^y : suspension) : <div,search> bool
   match (x,y)
-    (Ready(a),Ready(b)) -> typed-shape(a,b,fuel)
+    (Ready(a),Ready(b)) -> typed-shape(a,b)
     (From-application(i,slots,ls,us,_),From-application(j,_,rs,vs,_)) | i==j ->
-      if same-substitution(us,vs) then compare-free-locals(ls,rs,slots,fuel - 1) else -1
-    _ -> -1
+      checkpoint()
+      same-substitution(us,vs) && same-free-locals(ls,rs,slots)
+    _ -> False
 
-fun compare-free-locals(^xs : list<suspension>, ^ys : list<suspension>, slots : int64, fuel : int) : div int
-  if slots==0.int64 then return fuel
-  if fuel<=0 then return -1
+fun same-free-locals(^xs : list<suspension>, ^ys : list<suspension>, slots : int64) : <div,search> bool
+  if slots==0.int64 then return True
   match (xs,ys)
     (Cons(x,xt),Cons(y,yt)) ->
-      val rest = if slots.and(1.int64)==0.int64 then fuel else typed-argument(x,y,fuel)
-      if rest<0 then -1 else compare-free-locals(xt,yt,slots.shr(1),rest)
-    _ -> -1
+      (slots.and(1.int64)==0.int64 || typed-argument(x,y)) && same-free-locals(xt,yt,slots.shr(1))
+    _ -> False
 
 pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth : int,
                          rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
@@ -117,7 +111,7 @@ pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth 
     if id<0 || slots<=0.int64 then return rule()
     match recent-type(id)
       Just(item) | item.term==id && item.binder-depth==depth ->
-        if compare-free-locals(env,item.locals,slots,48)>=0 then return item.result
+        if probe(49,fn(){same-free-locals(env,item.locals,slots)}) then return item.result
       _ -> ()
     val result = rule()
     save-instance(Typed-instance(id,depth,env,result))

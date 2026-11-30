@@ -117,10 +117,12 @@ rules in `src/kernel.kk`, and their optional algorithms in `src/shortcuts.kk`.
 For example, the application rule reads:
 
 ```koka
-App(f,x) ->
-  with implementation { infer-application(premises(),g,e,env,types,depth,s) }
+App(f,x,id,slots) ->
+  with shared-type(id,slots==0.int64)
+  with shared-open-type(id,slots,env,depth)
+  with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,depth,s)}) }
   val (dom,cod) = product-of(g,local-infer(f),depth)
-  check(g,x,dom,env,types,depth,s)
+  check-here(g,x,dom,env,depth,s)
   open-body(cod,suspend(x,env,s))
 ```
 
@@ -146,10 +148,14 @@ below the annotation. The direct plan skips every candidate.
   the rules on small examples.
 
 During guided checking, repeated references to an exported application can
-share its inferred type and delayed NbE value. Cache entries belong to the
-typing context in which the application was checked. Generated expressions
-have no export ID. Conversion can also compare transparent definitions by
-unfolding the higher-ranked head, or both heads at equal rank. A common
+share its inferred type and delayed NbE value. Within a declaration, a
+bounded probe can reuse an inferred type at the same binder depth when the
+two contexts agree on every free variable read by the application. It checks
+the types of captured locals recursively. For exported closures it compares
+the source ID, universe substitution and variables read by the domain and
+body. Generated binders have no source ID. Conversion can also compare
+transparent definitions by unfolding the higher-ranked head, or both heads
+at equal rank. A common
 reduct proves equality. If the bounded comparison misses, the ordinary
 conversion rule continues.
 
