@@ -1,4 +1,4 @@
-#include <yyjson.h>
+#include "yyjson.c"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>

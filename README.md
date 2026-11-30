@@ -7,14 +7,14 @@ include the input line and, when available, the declaration name.
 
 ```sh
 git submodule update --init reference/nano-lean
-nix run path:. -- Init.ndjson
-nix build path:.
-python3 tests/check.py ./result/bin/klean
+make
+./build/bin/klean Init.ndjson
+make check
 ```
 
 ## Parallel verification
 
-Build with `nix build path:.` and run `./result/bin/klean-parallel 8 Init.ndjson`.
+Build with `make` and run `./build/bin/klean-parallel 8 Init.ndjson`.
 The launcher copies the export to a private snapshot and starts the requested
 number of processes. Every process checks the declaration signatures and
 the non-theorem declarations. A theorem proof is checked by the process
@@ -50,7 +50,7 @@ export, counting constructors and recursors individually. To repeat the
 integration test, pass the export as the second argument to `tests/check.py`.
 
 ```sh
-python3 tests/check.py ./result/bin/klean Init.ndjson
+python3 tests/check.py ./build/bin/klean Init.ndjson
 ```
 
 On AArch64 Linux, three runs pinned to the same performance core with a warm
@@ -89,7 +89,7 @@ Init comparisons used to simplify the checker.
 To profile a successful check, run:
 
 ```sh
-./result/bin/klean --profile Init.ndjson 2> init-profile.tsv
+./build/bin/klean --profile Init.ndjson 2> init-profile.tsv
 ```
 
 The report on stderr uses process CPU microseconds from opening the export
@@ -231,7 +231,7 @@ the case once. Both commands include reading and checking the NDJSON.
 
 ```sh
 nl-ref --emit reference/nano-lean/benches/micro/church.ltc > /tmp/klean-church.ndjson
-./result/bin/klean /tmp/klean-church.ndjson
+./build/bin/klean /tmp/klean-church.ndjson
 nl-fast -j 1 --import-threads 1 --no-cache --no-reorder -q /tmp/klean-church.ndjson
 ```
 
@@ -256,10 +256,11 @@ single-core runs of the complete export had a median of 23.65 s with
 OpenSSL at `3aa21e6` and 24.32 s with Koka SHA-256 at `39ddfef`.
 The regression suite reads fixtures from the nano-lean checkout.
 
-Enter the development shell with `nix develop path:.`. Inside it, build with
-`(cd src && koka --builddir=../.koka --cclib=yyjson -o ../klean klean.kk)`.
+Build with GNU Make, Koka, and a C compiler. Koka builds the bundled
+yyjson 0.13.0 source through the NDJSON reader's C integration. [Upstream release](https://github.com/ibireme/yyjson/tree/0.13.0)
+The regression suite also requires Python 3.
 
-On Linux, `nix build path:.` uses GCC with
-`-O3 -march=native -mtune=native -flto` for compiling and linking the
-generated C code. The package is intended for a local build because GCC
-selects the native target using the build host.
+On Linux, Make defaults to GCC and passes
+`-O3 -march=native -mtune=native -flto` for C compilation and linking.
+Override `CC` or `KLEAN_CFLAGS` to use a different compiler or target.
+Run `make install` to install the executables under `PREFIX`.

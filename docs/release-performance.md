@@ -14,7 +14,7 @@ AArch64 Linux performance core. Each command starts a new process.
 Record wall time and process CPU time as `user + system`.
 
 ```sh
-taskset -c 19 /usr/bin/time -f '%e %U %S %M' ./result/bin/klean Init.ndjson
+taskset -c 19 /usr/bin/time -f '%e %U %S %M' ./build/bin/klean Init.ndjson
 ```
 
 The timing columns show the median with the optimization present and with
