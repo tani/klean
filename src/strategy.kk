@@ -79,18 +79,14 @@ pub inline fun first-step(candidate : () -> <search|e> maybe<a>, rule : () -> <s
   with known { candidate().map(Just) }
   rule()
 
-// Score a side only when its operand changes. Fixed orders use small
-// constant scores, leaving the actual height of both operands untouched.
-pub inline fun unfolding-score(right : bool, rank : bool -> <search|e> int) : <search|e> int
-  match current-plan
-    Guided(Projection-first) -> rank(True)
-    Guided(By-height) -> rank(False)
-    Guided(Right-first) -> if right then 1 else 0
-    _ -> 0
-
 // Ask for ranks only when the active order uses them.
 pub fun prefer-right(left : bool -> <search|e> int, right : bool -> <search|e> int) : <search|e> bool
-  unfolding-score(True,right) > unfolding-score(False,left)
+  match current-plan
+    Direct -> False
+    Guided(Left-first) -> False
+    Guided(Right-first) -> True
+    Guided(Projection-first) -> right(True) > left(True)
+    Guided(By-height) -> right(False) > left(False)
 
 // One delta step in a pair, preserving the orientation of the judgment.
 pub fun unfold-pair(l : a, r : a, rank : (a,bool) -> <div,exn,search> int,
@@ -136,21 +132,8 @@ fun height-ordered(action : () -> <div,exn,search> bool) : <div,exn> bool
         match attempt(order,budget,action)
           Just(answer) -> Just(answer)
           Nothing -> alternatives(rest,budget)
-  // Try every order at the first boundary. When the budget grows, rotate
-  // through them so each receives more time without restarting all three.
-  val orders = [Projection-first,Right-first,Left-first]
-  fun after(order : unfolding) : unfolding
-    match order
-      Projection-first -> Right-first
-      Right-first -> Left-first
-      _ -> Projection-first
-  var next := Projection-first
   with ctl try-other-orders(budget)
-    val result = if budget==512 then alternatives(orders,budget) else
-      val order = next
-      next := after(order)
-      attempt(order,budget,action)
-    match result
+    match alternatives([Projection-first,Right-first,Left-first],budget)
       Just(answer) -> answer
       Nothing -> resume(())
   var alternate := 512

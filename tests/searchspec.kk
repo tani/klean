@@ -262,7 +262,7 @@ pub fun main()
       match current-plan
         Guided(Left-first) -> spends(3000,False)
         _ -> diverge().is-just
-  if late then throw("rotating orders lost a completed negative answer")
+  if late then throw("a later unfolding order lost a completed negative answer")
   val error = try
     interpret(Guided(By-height)){conversion{throw("kernel error")}}
   match error
