@@ -104,6 +104,17 @@ with tempfile.TemporaryDirectory() as tmp:
     for theory in (False, True):
         check(path, False, diagnostic="invalid JSON record", theory=theory)
 
+    # Compact and general decoding preserve binder metadata and references.
+    for binder in ("lam", "forallE"):
+        fields = {"name": 0, "type": 0, "body": 0, "binderInfo": "strictImplicit"}
+        for updates, diagnostic in (({}, None),
+                                    ({"binderInfo": "unknown"}, "invalid binder information"),
+                                    ({"name": 1}, "undefined index")):
+            row = json.dumps({binder: {**fields, **updates}, "ie": 1})
+            path.write_bytes(meta + b'\n{"ie":0,"sort":0}\n' + row.encode() + b'\n')
+            for theory in (False, True):
+                check(path, diagnostic is None, diagnostic=diagnostic, theory=theory)
+
     # Use small operands so the actual recursive Nat.add body can finish.
     small = Path(tmp) / "small-primitives.ndjson"
     source = (fixtures / "primitives.ndjson").read_text()

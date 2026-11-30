@@ -121,10 +121,10 @@ static kk_ndjson__json klean_value(yyjson_val* v, kk_context_t* ctx) {
   }
 }
 
-static kk_ndjson__json klean_document(intptr_t handle, bool applications, kk_context_t* ctx) {
+static kk_ndjson__json klean_document(intptr_t handle, bool compact_expressions, kk_context_t* ctx) {
   klean_reader* r = (klean_reader*)handle;
   yyjson_val* row = yyjson_doc_get_root(r->doc);
-  if (applications && yyjson_obj_size(row) == 2) {
+  if (compact_expressions && yyjson_obj_size(row) == 2) {
     yyjson_val* index = yyjson_obj_get(row,"ie");
     yyjson_val* app = yyjson_obj_get(row,"app");
     if (yyjson_is_int(index) && yyjson_obj_size(app) == 2) {
@@ -138,6 +138,28 @@ static kk_ndjson__json klean_document(intptr_t handle, bool applications, kk_con
           return kk_ndjson__new_Application_row(kk_reuse_null,0,
             kk_integer_from_int64(id,ctx), kk_integer_from_int64(fn,ctx),
             kk_integer_from_int64(arg,ctx), ctx);
+        }
+      }
+    }
+    if (yyjson_is_int(index) && yyjson_get_sint(index) >= 0) {
+      yyjson_val* binder = yyjson_obj_get(row,"forallE");
+      bool product = binder != NULL;
+      if (!product) binder = yyjson_obj_get(row,"lam");
+      if (yyjson_obj_size(binder) == 4) {
+        yyjson_val* name = yyjson_obj_get(binder,"name");
+        yyjson_val* domain = yyjson_obj_get(binder,"type");
+        yyjson_val* body = yyjson_obj_get(binder,"body");
+        yyjson_val* info = yyjson_obj_get(binder,"binderInfo");
+        if (yyjson_is_int(name) && yyjson_get_sint(name) >= 0 &&
+            yyjson_is_int(domain) && yyjson_get_sint(domain) >= 0 &&
+            yyjson_is_int(body) && yyjson_get_sint(body) >= 0 &&
+            (yyjson_equals_str(info,"default") || yyjson_equals_str(info,"implicit") ||
+             yyjson_equals_str(info,"strictImplicit") || yyjson_equals_str(info,"instImplicit"))) {
+          return kk_ndjson__new_Binder_row(kk_reuse_null,0,
+            kk_integer_from_int64(yyjson_get_sint(index),ctx), product,
+            kk_integer_from_int64(yyjson_get_sint(name),ctx),
+            kk_integer_from_int64(yyjson_get_sint(domain),ctx),
+            kk_integer_from_int64(yyjson_get_sint(body),ctx), ctx);
         }
       }
     }
