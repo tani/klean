@@ -25,10 +25,13 @@ Full Lean 4.36.0 `Init` export (59,979 declarations, including input time).
 Single runs on AArch64 Linux (Cortex-X925), built with GCC using
 `-O3 -march=native -mtune=native -flto`.
 
-| Workers | Wall time |
-| ---: | ---: |
-| 1 | 33.60 s |
-| 8 | 10.91 s |
+| Workers | Available CPUs | Wall time |
+| ---: | ---: | ---: |
+| 1 | 1 | 33.60 s |
+| 8 | 10 | 10.91 s |
+| 16 | 16 | 9.13 s |
+| 16 | 20 | 9.94 s |
+| 24 | 20 | 9.60 s |
 
 ## Install
 
