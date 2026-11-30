@@ -143,16 +143,12 @@ pub fun export-application(f : expr, x : expr, id : int) : div expr
   App(f,x,id,if left.is-neg || right.is-neg then (-1).int64 else left.or(right))
 
 // Beta reduction never inspects the domain of a lambda being applied.
-fun beta-spine-in(term : expr, args : list<suspension>, s : substitution,
-                  lexical : list<suspension>) : <div,exn> value
+pub fun beta-spine(term : expr, args : list<suspension>, s : substitution) : <div,exn> value
   fun saturate(e : expr, rest : list<suspension>, env : list<suspension>) : <div,exn> value
     match (e,rest)
       (Lam(_,body,_),Cons(x,xs)) -> saturate(body,xs,Cons(x,env))
       _ -> rest.foldl(evaluate(e,env,s),apply-value)
-  saturate(term,args,lexical)
-
-pub inline fun beta-spine(term : expr, args : list<suspension>, s : substitution) : <div,exn> value
-  beta-spine-in(term,args,s,[])
+  saturate(term,args,[])
 
 fun head-of(^v : value) : value
   match v
@@ -556,7 +552,7 @@ pub fun field-from-body(g : globals, owner : int, field : int, record : value,
                     App(f,x,_,_) -> gather(f,Cons(x,items))
                     Const(ctor,_) -> match g.fetch(owner).role
                       Family(p,[c],0) | c==ctor ->
-                        items[p+field].map(fn(x){beta-spine-in(x,outer,instance-of(d,us),env)})
+                        items[p+field].map(fn(x){outer.foldl(evaluate(x,env,instance-of(d,us)),apply-value)})
                       _ -> Nothing
                     _ -> Nothing
                 gather(t,[])
