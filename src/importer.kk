@@ -222,11 +222,6 @@ fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked
       match candidate
         Ok(fast) -> a.environment.put(n.symbol,fast)
         Error(_) -> checked
-    ["Int",op] | tag=="def" ->
-      val candidate = try{certify-signed(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})}
-      match candidate
-        Ok(Just(fast)) -> a.environment.put(n.symbol,fast)
-        _ -> checked
     _ -> checked
 
 fun flag(j : json)

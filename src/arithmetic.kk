@@ -63,34 +63,3 @@ pub fun certify(g : globals, n : int, d : decl, op : string, resolve : list<stri
     "beq" -> eq(f(zero,zero),c(yes)) && eq(f(zero,succ(b)),c(no)) && eq(f(succ(a),zero),c(no)) && eq(f(succ(a),succ(b)),f(a,b))
     _ -> False
   if valid then Decl(d.params,d.signature,d.definition,Arithmetic(op,z,k,yes,no)) else d
-
-// Match the complete graph of the checked operation, including the two
-// constructors representing n and -(n+1) and the operand Nat family.
-pub fun certify-signed(g : globals, n : int, d : decl, op : string, resolve : list<string> -> <div,exn> int) : <div,exn> maybe<decl>
-  val expected = match op
-    "subNatNat" -> "96e7324125111f5b844b29ce3edafe9a0343bba3d2b61c50d6aac2d62b09483e"
-    "add" -> "c98bc6cce01e020dff9685a2cd3c310c70218a764433e94a3c113d57efd8dbbc"
-    "negOfNat" -> "1ebdcf35fb6c30186d796277be8107cb2b735e5c691811de1993deec4b61d2dd"
-    "neg" -> "cc713c681633237aa4b5c9b6b413a4bf3dad07f3d0d1d8c5c589b4c6c0615370"
-    "sub" -> "300af9b04e6fe73864799e0cd38038a07683ed58e1d62ea87ebdc04c17072a05"
-    "mul" -> "436319706b68dd8f609ff1c2d6127ad534bd34f6d7e1f5b4d7ee7e50bda6968e"
-    "natAbs" -> "31b3cb71adae2fb5d3a96ab3bd6dafad475d782cede488adf5134f4ed34200a5"
-    "beq'" -> "765b17937dbda4f196869926202fb428101c50eca7f1ed192c8c8f571ab9e839"
-    "ble'" -> "5ed06e205ca0508dc66e3bbe0a9efe896d49e3bdd4f2af906f4377fdae4b38de"
-    "blt'" -> "6d6aa4b0a41c77006d94a0bae56d2ec420db46f5d48c2cd610dbdbbe828d47f5"
-    _ -> ""
-  if expected=="" || resolve(["Int",op])!=n then return Nothing
-  val nat = resolve(["Nat"])
-  val ints = resolve(["Int"])
-  val z = resolve(["Nat","zero"])
-  val k = resolve(["Nat","succ"])
-  val p = resolve(["Int","ofNat"])
-  val m = resolve(["Int","negSucc"])
-  val boolean = op=="beq'" || op=="ble'" || op=="blt'"
-  val yes = if boolean then resolve(["Bool","true"]) else 0
-  val no = if boolean then resolve(["Bool","false"]) else 0
-  val roots = [n,ints,nat,p,m,z,k]
-  val all = if boolean then roots ++ [yes,no] else roots
-  val pending = g.put(n,d)
-  if digest(pending,all)!=expected then Nothing
-  else Just(Decl(d.params,d.signature,d.definition,Signed-arithmetic(op,z,k,p,m,yes,no)))
