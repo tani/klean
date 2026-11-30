@@ -647,13 +647,19 @@ noinline fun compare-spines(ops : judgments, g : globals, l : value, r : value,
 pub fun same-spine(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
   compare-spines(ops,g,l,r,depth,0)
 
-pub noinline fun align-head(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> bool
+// A pair of lambdas or products is already in weak-head normal form.
+// Its binder rule settles conversion in both directions. Retrying a failed
+// lambda comparison with eta would compare the same bodies a second time.
+pub noinline fun align-head(ops : judgments, g : globals, l : value, r : value, depth : int) : <div,exn,search> maybe<bool>
+  fun if-equal(ok){ if ok then Just(True) else Nothing }
   match (l,r)
+    (Lambda(_),Lambda(_)) -> Just((ops.identical-head)(g,l,r,depth))
+    (Product(_),Product(_)) -> Just((ops.identical-head)(g,l,r,depth))
     (Applied(_,_),Applied(_,_)) -> match application-prefix(l,r,depth,structural-budget,0)
-      Equal-spine(_) -> True
-      Equal-prefix(n) -> compare-spines(ops,g,l,r,depth,n)
-      Unchecked -> same-spine(ops,g,l,r,depth)
-    _ -> values-agree(l,r,depth) || (ops.identical-head)(g,l,r,depth)
+      Equal-spine(_) -> Just(True)
+      Equal-prefix(n) -> if-equal(compare-spines(ops,g,l,r,depth,n))
+      Unchecked -> if-equal(same-spine(ops,g,l,r,depth))
+    _ -> if-equal(values-agree(l,r,depth) || (ops.identical-head)(g,l,r,depth))
 
 // At an already checked unindexed family, its two constructor values
 // have convertible parameters. Only their fields need a new comparison.

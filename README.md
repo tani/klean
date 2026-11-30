@@ -82,6 +82,11 @@ unfolding the higher-ranked head, or both heads at equal rank. A common
 reduct proves equality. If the bounded comparison misses, the ordinary
 conversion rule continues.
 
+When both values are lambdas, conversion opens their bodies with the same
+fresh variable once. When both are products, it also compares their domains.
+Either judgment can decide inequality. A lambda paired with a neutral
+function still uses function eta.
+
 The guided handler compares arguments along a dependent telescope in one
 pass. Its bounded `probe` can establish higher-order equality by composing
 counts of repeated function applications, or recognize a record rebuilt from

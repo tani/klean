@@ -234,7 +234,7 @@ fun convert(g : globals, l : value, r : value, depth : int) : <div,exn,search> b
     fun agree(a,b)
       match cancel-successors(a,b)
         Just((x,y)) -> Just(convert(g,x,y,depth))
-        Nothing -> if align-head(premises(),g,a,b,depth) then Just(True) else Nothing
+        Nothing -> align-head(premises(),g,a,b,depth)
     compare-reductions(l,r,agree,fn(v,p){priority(g,v,p)},
       fn(v){unfold(g,v,depth)},fn(a,b){eta-at-head(g,a,b,depth)})
   }

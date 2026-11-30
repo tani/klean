@@ -110,6 +110,18 @@ fun dependent-binders(p : plan) : <div,exn> ()
   fun agrees(domain){checked-equivalent(Empty,[1],inferred,Pi(universe,Pi(domain,Bound(1))))}
   if !agrees(Bound(0)) || agrees(universe) then throw("incorrect captured binder domain")
 
+fun binder-conversion(p : plan, count : int) : <div,exn> ()
+  with interpret(p)
+  val t = Const(1,[])
+  fun ax(g,n,ty){declare(g,n,Decl([],ty,Nothing,Ordinary),Nothing)}
+  val g = ax(ax(ax(ax(Empty,1,Sort(Succ(Zero))),2,t),3,t),4,Pi(t,t))
+  fun wrap(n : int, body : expr) : div expr
+    if n==0 then body else Lam(t,wrap(n - 1,body))
+  val left = wrap(count,Const(2,[]))
+  if checked-equivalent(g,[],left,wrap(count,Const(3,[]))) then throw("unequal lambda bodies")
+  val f = Const(4,[])
+  if !checked-equivalent(g,[],Lam(t,App(f,Bound(0))),f) then throw("function eta failed")
+
 fun transparent-heads(p : plan) : <div,exn> ()
   with interpret(p)
   val t = Const(1,[])
@@ -125,6 +137,8 @@ fun transparent-heads(p : plan) : <div,exn> ()
   if !agrees(5) || agrees(6) || agrees(7) then throw("invalid transparent head comparison")
 
 pub fun main()
+  binder-conversion(Direct,3)
+  binder-conversion(Guided(By-height),24)
   [Direct,Guided(By-height)].foreach fn(p)
     dependent-binders(p)
     transparent-heads(p)
