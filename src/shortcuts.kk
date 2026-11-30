@@ -776,34 +776,6 @@ pub noinline fun align-head(ops : judgments, g : globals, l : value, r : value, 
       Unchecked -> if-equal(same-spine(ops,g,l,r,depth))
     _ -> if-equal(values-agree(l,r,depth) || (ops.identical-head)(g,l,r,depth))
 
-// At an already checked unindexed family, its two constructor values
-// have convertible parameters. Only their fields need a new comparison.
-pub fun equal-constructor-fields(ops : judgments, g : globals, ty : value,
-                                 left : suspension, right : suspension, depth : int) : <div,exn,search> bool
-  match head-of(ty)
-    Global(owner,_) -> match g.fetch(owner).role
-      Family(p,ctors,0) | p>=2 ->
-        val (l,xs) = spine(left.force-value)
-        val (r,ys) = spine(right.force-value)
-        match (l,r)
-          (Global(c,us),Global(d,vs)) | c==d && xs.length==ys.length ->
-            if !ctors.any(fn(n){n==c}) || !same-levels(us,vs) || xs.length<p then return False
-            val Judgments(product,neutral,_,same-at) = ops
-            val start = xs.take(p).foldl(neutral(g,l,depth),fn(t,x){
-              val (_,cod) = product(g,t,depth)
-              open-body(cod,x)
-            })
-            fun fields(t : value, ls : list<suspension>, rs : list<suspension>) : <div,exn,search> bool
-              match (ls,rs)
-                (Cons(x,xt),Cons(y,yt)) ->
-                  val (dom,cod) = product(g,t,depth)
-                  same-at(g,dom,x,y,depth) && (xt.is-empty || fields(open-body(cod,x),xt,yt))
-                _ -> True
-            fields(start,xs.drop(p),ys.drop(p))
-          _ -> False
-      _ -> False
-    _ -> False
-
 // A sufficient beta-delta equality test for higher-order applications.
 // Times(n,f) denotes λx. f^n x, Run(n,f,x) denotes f^n x. Unknown cannot
 // establish equality. All thunks created by the probe are local to it.
