@@ -2,6 +2,8 @@ module searchspec
 
 import strategy
 import kernel
+import nbe
+import shortcuts
 import table
 import universe
 import std/num/int64
@@ -84,6 +86,25 @@ fun shared-contexts(p : plan, valid : bool) : <div,exn> ()
   val _ = declare(env,4,Decl([],left,Just(e),Definition(1)),Just(e))
   ()
 
+fun dependent-captures(p : plan) : <div,exn> ()
+  with interpret(p)
+  with declaration-typing-scope
+  with typing-scope
+  // The same variable x : A occurs at level 1 in both contexts.
+  // Its annotation refers to A at level 0, whose sort changes.
+  fun classifier(u)
+    val a = Local(0,VSort(u))
+    val x = Local(1,a)
+    with shared-open-type(17,1.int64,[Ready(x),Ready(a)],2)
+    match x
+      Local(_,Local(_,ty)) -> ty
+      _ -> throw("expected x : A")
+  val first = classifier(Zero)
+  val second = classifier(Succ(Zero))
+  match (first,second)
+    (VSort(Zero),VSort(Succ(Zero))) -> ()
+    _ -> throw("reused a dependent type across different universes")
+
 // A shared lambda must still be checked at each distinct expected type.
 fun shared-lambda-type(p : plan, valid : bool) : <div,exn> ()
   with interpret(p)
@@ -159,6 +180,7 @@ pub fun main()
   binder-conversion(Direct,3)
   binder-conversion(Guided(By-height),24)
   [Direct,Guided(By-height)].foreach fn(p)
+    dependent-captures(p)
     let-contexts(p)
     dependent-binders(p)
     transparent-heads(p)

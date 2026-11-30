@@ -13,18 +13,31 @@ pub struct judgments
   neutral-type : (globals,value,int) -> <div,exn,search> value
   identical-head : (globals,value,value,int) -> <div,exn,search> bool
   same-at : (globals,value,suspension,suspension,int) -> <div,exn,search> bool
-// An export expression ID denotes one immutable syntax node. A fresh handler
-// scopes its inferred type to the globals, universes and local context in use.
+// Each declaration fixes the globals and universe substitution. For an
+// open application, also keep the context in which its type was inferred.
+pub struct typed-instance
+  term : int
+  binder-depth : int
+  locals : list<suspension>
+  result : value
 
-// A closed expression needs no lexical context. Its type is reusable
-// throughout the current declaration and universe substitution.
-pub effect closed-typing
+val type-cache-capacity = 512
+
+pub effect declaration-typing
+  fun recent-type(id : int) : maybe<typed-instance>
+  fun save-instance(item : typed-instance) : ()
   fun lookup-closed-type(id : int) : maybe<value>
   fun store-closed-type(id : int, ty : value) : ()
 
-pub fun closed-typing-scope(action : () -> <closed-typing,div,exn,search> a) : <div,exn,search> a
+pub fun declaration-typing-scope(action : () -> <declaration-typing,div,exn,search> a) : <div,exn,search> a
   var types : table<value> := Empty
-  with handler<closed-typing>
+  var open-types : vector<maybe<typed-instance>> := empty()
+  with handler<declaration-typing>
+    fun recent-type(id)
+      if open-types.length==0 then Nothing else open-types[id % type-cache-capacity]
+    fun save-instance(item)
+      if open-types.length==0 then open-types := vector(type-cache-capacity,Nothing)
+      open-types[item.term % type-cache-capacity] := Just(item)
     fun lookup-closed-type(id) types.probe(id)
     fun store-closed-type(id,ty) { types := types.put(id,ty) }
   action()
@@ -33,14 +46,14 @@ pub effect typing
   fun lookup-type(id : int) : maybe<value>
   fun store-type(id : int, ty : value) : ()
 
-pub fun typing-scope(action : () -> <typing,closed-typing,div,exn,search> a) : <closed-typing,div,exn,search> a
+pub fun typing-scope(action : () -> <typing,declaration-typing,div,exn,search> a) : <declaration-typing,div,exn,search> a
   var types : table<value> := Empty
   with handler<typing>
     fun lookup-type(id) types.probe(id)
     fun store-type(id,ty) { types := types.put(id,ty) }
   action()
 
-pub fun shared-type(id : int, closed : bool, rule : () -> <typing,closed-typing,div,exn,search> value) : <typing,closed-typing,div,exn,search> value
+pub fun shared-type(id : int, closed : bool, rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
   with implementation
     if id<0 then return rule()
     val cached = if closed then lookup-closed-type(id) else lookup-type(id)
@@ -50,6 +63,42 @@ pub fun shared-type(id : int, closed : bool, rule : () -> <typing,closed-typing,
         val ty = rule()
         if closed then store-closed-type(id,ty) else store-type(id,ty)
         ty
+  rule()
+
+// Locals at equal levels in different typing contexts can have different
+// types. Require their annotations to agree recursively, including the
+// types of any older locals reached from a dependent annotation.
+fun typed-shape(^a : value, ^b : value, fuel : int) : div bool
+  if fuel<=0 then return False
+  match (a,b)
+    (VSort(u),VSort(v)) -> same-level(u,v)
+    (Global(n,us),Global(m,vs)) -> n==m && same-levels(us,vs)
+    (Local(i,t),Local(j,s)) -> i==j && typed-shape(t,s,fuel - 1)
+    (Natural(i,z,k),Natural(j,w,h)) -> i==j && z==w && k==h
+    (Applied(f,Ready(x)),Applied(h,Ready(y))) -> typed-shape(f,h,fuel - 1) && typed-shape(x,y,fuel - 1)
+    _ -> False
+
+fun same-free-locals(^xs : list<suspension>, ^ys : list<suspension>, slots : int64) : div bool
+  if slots==0.int64 then return True
+  match (xs,ys)
+    (Cons(x,xt),Cons(y,yt)) ->
+      if slots.and(1.int64)!=0.int64 then match (x,y)
+        (Ready(a),Ready(b)) -> if !typed-shape(a,b,10) then return False
+        _ -> return False
+      same-free-locals(xt,yt,slots.shr(1))
+    _ -> False
+
+pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth : int,
+                         rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
+  with implementation
+    if id<0 || slots<=0.int64 then return rule()
+    match recent-type(id)
+      Just(item) | item.term==id && item.binder-depth==depth ->
+        if same-free-locals(env,item.locals,slots) then return item.result
+      _ -> ()
+    val result = rule()
+    save-instance(Typed-instance(id,depth,env,result))
+    result
   rule()
 
 // Store exact support for the common short applications. Deeper syntax
@@ -619,7 +668,7 @@ pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn> bool
 // A checked lambda already has the proposed type in this lexical scope.
 // An inconclusive comparison still checks the lambda at its new type.
 pub fun shared-check(id : int, expected : value, depth : int,
-                     rule : () -> <typing,closed-typing,div,exn,search> ()) : <typing,closed-typing,div,exn,search> ()
+                     rule : () -> <typing,declaration-typing,div,exn,search> ()) : <typing,declaration-typing,div,exn,search> ()
   with implementation
     if id<0 then return rule()
     match lookup-type(id)
@@ -1035,13 +1084,13 @@ fun same-domain(^l : expr, ^r : expr, fuel : int) : div bool
 // Read a global's checked telescope in one pass. A monomorphic constant
 // with the very same domain expression already has the required closed type.
 pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<suspension>,
-                          depth : int, s : substitution, infer : expr -> <typing,closed-typing,div,exn,search> value,
-                          check : (expr,value) -> <typing,closed-typing,div,exn,search> ()) : <typing,closed-typing,div,exn,search> value
+                          depth : int, s : substitution, infer : expr -> <typing,declaration-typing,div,exn,search> value,
+                          check : (expr,value) -> <typing,declaration-typing,div,exn,search> ()) : <typing,declaration-typing,div,exn,search> value
   fun gather(t : expr, args : list<expr>) : (expr,list<expr>)
     match t
       App(f,x,_,_) -> gather(f,Cons(x,args))
       _ -> (t,args)
-  fun apply-type(ty : value, xs : list<expr>) : <typing,closed-typing,div,exn,search> value
+  fun apply-type(ty : value, xs : list<expr>) : <typing,declaration-typing,div,exn,search> value
     xs.foldl(ty,fn(t,x){
       val (domain,body) = (ops.product-of)(g,t,depth)
       check(x,domain)
@@ -1058,7 +1107,7 @@ pub fun infer-application(ops : judgments, g : globals, e : expr, env : list<sus
             val arg = g.fetch(c)
             arg.params.is-empty && same-domain(arg.signature,domain,8)
           _ -> False
-      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,closed-typing,div,exn,search> value
+      fun walk(t : expr, bound : list<suspension>, xs : list<expr>) : <typing,declaration-typing,div,exn,search> value
         match (t,xs)
           (Pi(domain,body,_),Cons(x,rest)) ->
             if !declared-at(x,domain) then check(x,evaluate(domain,bound,subst))

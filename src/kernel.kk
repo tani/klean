@@ -252,11 +252,11 @@ fun equate(g : globals, l : value, r : value, depth : int) : <div,exn,search> bo
 
 // Checking a lambda against a known product avoids quoting its inferred
 // codomain, and makes the scope of its fresh neutral explicit.
-fun check(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <closed-typing,div,exn,search> ()
+fun check(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> ()
   with typing-scope
   check-here(g,e,expected,env,depth,s)
 
-fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> ()
+fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> ()
   match e
     Lam(a,b,id) ->
       with shared-check(id,expected,depth)
@@ -274,11 +274,11 @@ fun check-here(g : globals, e : expr, expected : value, env : list<suspension>, 
       val actual = infer-here(g,e,env,depth,s)
       if !equate(g,expected,actual,depth) then throw("type mismatch, expected " ++ describe(g,expected,6,depth) ++ ", inferred " ++ describe(g,actual,6,depth))
 
-fun infer(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <closed-typing,div,exn,search> value
+fun infer(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <declaration-typing,div,exn,search> value
   with typing-scope
   infer-here(g,e,env,depth,s)
 
-fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <typing,closed-typing,div,exn,search> value
+fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : substitution) : <typing,declaration-typing,div,exn,search> value
   fun local-eval(t){ evaluate(t,env,s) }
   fun local-infer(t){ infer-here(g,t,env,depth,s) }
   match e
@@ -292,6 +292,7 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : s
     Const(n,us) -> neutral-type(g,local-eval(Const(n,us)),depth)
     App(f,x,id,slots) ->
       with shared-type(id,slots==0.int64)
+      with shared-open-type(id,slots,env,depth)
       with implementation { infer-application(premises(),g,e,env,depth,s,local-infer,fn(t,a){check-here(g,t,a,env,depth,s)}) }
       val (dom,cod) = product-of(g,local-infer(f),depth)
       check-here(g,x,dom,env,depth,s)
@@ -331,7 +332,7 @@ fun quote(g : globals, v : value, depth : int) : <div,exn,search> expr
       Pi(quote(g,dom,depth),quote(g,open-body(b,Ready(Local(depth,dom))),depth+1))
 
 pub fun declare(g : globals, n : int, d : decl, rhs : maybe<expr>, theorem : bool = False) : <div,exn,search> globals
-  with closed-typing-scope
+  with declaration-typing-scope
   val s = d.params.map(fn(i){ (i,Param(i)) })
   val universe = sort-of(g,infer(g,d.signature,[],0,s),0)
   if theorem && !equivalent(universe,Zero) then throw("theorem type must be a proposition")
@@ -351,9 +352,9 @@ pub fun natural-family(g : globals, n : int, z : int, k : int) : <div,exn,search
 
 // Universe of each binder domain in its own dependent context.
 pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
-  with closed-typing-scope
+  with declaration-typing-scope
   val s = d.params.map(fn(n){ (n,Param(n)) })
-  fun go(e : expr, env : list<suspension>, depth : int) : <closed-typing,div,exn,search> list<level>
+  fun go(e : expr, env : list<suspension>, depth : int) : <declaration-typing,div,exn,search> list<level>
     match e
       Pi(a,b,_) ->
         val u = sort-of(g,infer(g,a,env,depth,s),depth)
@@ -363,7 +364,7 @@ pub fun binder-sorts(g : globals, d : decl) : <div,exn,search> list<level>
   go(d.signature,[],0)
 
 pub fun checked-equivalent(g : globals, params : list<int>, l : expr, r : expr) : <div,exn,search> bool
-  with closed-typing-scope
+  with declaration-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
   equate(g,infer(g,l,[],0,s),infer(g,r,[],0,s),0) &&
     equate(g,evaluate(l,[],s),evaluate(r,[],s),0)
@@ -383,7 +384,7 @@ fun describe(g : globals,v : value, fuel : int,depth : int) : <div,exn,search> s
     Projected(n,i,r) -> describe(g,r,fuel - 1,depth) ++ "." ++ n.show ++ "[" ++ i.show ++ "]"
 
 pub fun inferred-expression(g : globals, e : expr, params : list<int>) : <div,exn,search> expr
-  with closed-typing-scope
+  with declaration-typing-scope
   val s = params.map(fn(n){ (n,Param(n)) })
   quote(g,infer(g,e,[],0,s),0)
 
