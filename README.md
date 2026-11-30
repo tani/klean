@@ -40,6 +40,21 @@ process and included both reading and checking the complete export.
 | Lean 4.36.0 `leanchecker --from-export` | 35.47 s |
 | nano-lean at `a9f57bb`, `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder` | 4.25 s |
 
+To profile a successful check, run:
+
+```sh
+./result/bin/klean --profile Init.ndjson 2> init-profile.tsv
+```
+
+The report on stderr uses process CPU microseconds from opening the export
+through EOF. `declaration_us` measures validation and registration of
+declaration records. `other_us` includes reading, decoding, building the
+expression tables, and profiler bookkeeping. Each `kind` row gives a tag,
+record count and CPU time. An inductive block counts as one record here.
+The ten `slow` rows with the highest CPU times give the time, tag and quoted
+declaration name. Small exports can have fewer rows. Combine `--profile`
+with `--theory` to measure the direct rules on a terminating input.
+
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. A binder captures one lexical environment for its annotation and body.
 Reading the domain evaluates the annotation in that environment. Applying the

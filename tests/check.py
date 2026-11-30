@@ -1,5 +1,6 @@
 """Exercise the native executable against lean4export files from the reference checkout."""
 import json
+from collections import Counter
 from pathlib import Path
 import subprocess
 import sys
@@ -23,6 +24,39 @@ def check(path, accepted, count=None, diagnostic=None, theory=False):
     if diagnostic:
         assert diagnostic in result.stderr, result.stderr
 
+
+def check_profile(path, *flags):
+    plain_args = [flag for flag in flags if flag != "--profile"]
+    plain = subprocess.run([binary, *plain_args, str(path)], capture_output=True, text=True, timeout=30)
+    traced = subprocess.run([binary, *flags, str(path)], capture_output=True, text=True, timeout=30)
+    assert (traced.returncode, traced.stdout) == (plain.returncode, plain.stdout)
+    if plain.returncode:
+        assert traced.stderr == plain.stderr
+        return
+    assert plain.stderr == ""
+    rows = [line.split("\t") for line in traced.stderr.splitlines()]
+    totals = {row[1]: int(row[2]) for row in rows if row[0] == "profile"}
+    groups = {row[1]: (int(row[2]), int(row[3])) for row in rows if row[0] == "kind"}
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    kinds = Counter(next(iter(row)) for row in records if len(row) == 1 and "meta" not in row)
+    assert {k: n for k, (n, _) in groups.items()} == kinds
+    assert sum(us for _, us in groups.values()) == totals["declaration_us"]
+    assert totals["process_cpu_us"] == totals["other_us"] + totals["declaration_us"]
+    slow = [row for row in rows if row[0] == "slow"]
+    assert len(slow) == min(10, sum(kinds.values()))
+    times = [int(row[1]) for row in slow]
+    assert times == sorted(times, reverse=True)
+    assert all(len(row) == 4 and row[2] in kinds and row[3] for row in slow)
+    if path.stem == "foundations":
+        assert ("inductive", '"Nat"') in {(row[2], row[3]) for row in slow}
+
+
+check_profile(fixtures / "primitives.ndjson", "--profile")
+check_profile(fixtures / "foundations.ndjson", "--profile", "--theory")
+check_profile(fixtures / "projection-prop.ndjson", "--theory", "--profile")
+for flags in (["--profile"], ["--theory", "--profile"]):
+    result = subprocess.run([binary, *flags], capture_output=True, text=True)
+    assert result.returncode == 1 and "usage: klean" in result.stderr
 
 for name, count in (("foundations", 24), ("nested-minimal", 8), ("primitives", 35), ("smoke", 6)):
     check(fixtures / (name + ".ndjson"), True, count)
@@ -67,6 +101,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check(path, False)
     # Preserve physical line boundaries and the first failing line.
     meta = b'{"meta":{"format":{"version":"3.1.0"}}}'
+    path.write_bytes(meta)
+    check_profile(path, "--profile")
     for invalid in (b'', b'{', b'{} {}', b'{} trailing', b'{"ie":0,"sort":0,"sort":0}',
                     b'{"unknown":{"k":0,"k":1}}', b'{"bad":"\xff"}',
                     b'{"ie":9223372036854775808,"sort":0}', b'{"ie":1.5,"sort":0}'):

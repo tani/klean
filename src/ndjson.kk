@@ -24,7 +24,7 @@ extern document(file : intptr_t, compact-expressions : bool) : fsys json
 extern unopened(file : intptr_t) : bool
   c inline "(#1 == 0)"
 
-pub fun fold-file(path : string, initial : a, step : (a,json) -> <div,exn> a, compact-expressions : bool = False) : <fsys,div,exn> a
+pub fun fold-file(path : string, initial : a, step : (a,json) -> <div,exn|e> a, compact-expressions : bool = False) : <fsys,div,exn|e> a
   val file = file-open(path)
   if unopened(file) then throw("cannot open " ++ path)
   with on-exit { file-close(file) }

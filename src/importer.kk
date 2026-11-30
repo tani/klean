@@ -76,6 +76,11 @@ fun safe-flag(j : json) : exn ()
 fun name-at(a : archive, j : json)
   a.names.fetch(j.nat)
 
+// Called after the declaration record has been validated.
+pub fun declaration-label(a : archive, tag : string, info : json) : <div,exn> string
+  val decl = if tag=="inductive" then info.member("types").items.head.unjust else info
+  name-at(a,decl.member("name")).label
+
 fun level-at(a : archive, j : json)
   a.levels.fetch(j.nat)
 
