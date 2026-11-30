@@ -67,26 +67,49 @@ pub fun shared-type(id : int, closed : bool, rule : () -> <typing,declaration-ty
 
 // Locals at equal levels in different typing contexts can have different
 // types. Require their annotations to agree recursively, including the
-// types of any older locals reached from a dependent annotation.
-fun typed-shape(^a : value, ^b : value, fuel : int) : div bool
-  if fuel<=0 then return False
+// types of any older locals reached from a dependent annotation. Return
+// the remaining node budget on success so sibling comparisons share it.
+fun typed-shape(^a : value, ^b : value, fuel : int) : div int
+  if fuel<=0 then return -1
+  val rest = fuel - 1
+  fun matched(ok){ if ok then rest else -1 }
   match (a,b)
-    (VSort(u),VSort(v)) -> same-level(u,v)
-    (Global(n,us),Global(m,vs)) -> n==m && same-levels(us,vs)
-    (Local(i,t),Local(j,s)) -> i==j && typed-shape(t,s,fuel - 1)
-    (Natural(i,z,k),Natural(j,w,h)) -> i==j && z==w && k==h
-    (Applied(f,Ready(x)),Applied(h,Ready(y))) -> typed-shape(f,h,fuel - 1) && typed-shape(x,y,fuel - 1)
-    _ -> False
+    (VSort(u),VSort(v)) -> matched(same-level(u,v))
+    (Global(n,us),Global(m,vs)) -> matched(n==m && same-levels(us,vs))
+    (Local(i,t),Local(j,s)) | i==j -> typed-shape(t,s,rest)
+    (Product(c),Product(e)) -> typed-closure(c,e,rest)
+    (Lambda(c),Lambda(e)) -> typed-closure(c,e,rest)
+    (Natural(i,z,k),Natural(j,w,h)) -> matched(i==j && z==w && k==h)
+    (Projected(n,i,x),Projected(m,j,y)) | n==m && i==j -> typed-shape(x,y,rest)
+    (Applied(f,x),Applied(h,y)) ->
+      val available = typed-shape(f,h,rest)
+      if available<0 then -1 else typed-argument(x,y,available)
+    _ -> -1
 
-fun same-free-locals(^xs : list<suspension>, ^ys : list<suspension>, slots : int64) : div bool
-  if slots==0.int64 then return True
+fun typed-closure(c : closure, d : closure, fuel : int) : div int
+  if fuel<=0 || c.source<0 || c.source!=d.source then return -1
+  // Only the body has an additional bound variable.
+  val dom = free-slots(c.annotation,4)
+  val body = free-slots(c.term,4)
+  if dom.is-neg || body.is-neg || !same-substitution(c.universes,d.universes) then return -1
+  compare-free-locals(c.locals,d.locals,dom.or(body.shr(1)),fuel)
+
+fun typed-argument(^x : suspension, ^y : suspension, fuel : int) : div int
+  if fuel<=0 then return -1
+  match (x,y)
+    (Ready(a),Ready(b)) -> typed-shape(a,b,fuel)
+    (From-application(i,slots,ls,us,_),From-application(j,_,rs,vs,_)) | i==j ->
+      if same-substitution(us,vs) then compare-free-locals(ls,rs,slots,fuel - 1) else -1
+    _ -> -1
+
+fun compare-free-locals(^xs : list<suspension>, ^ys : list<suspension>, slots : int64, fuel : int) : div int
+  if slots==0.int64 then return fuel
+  if fuel<=0 then return -1
   match (xs,ys)
     (Cons(x,xt),Cons(y,yt)) ->
-      if slots.and(1.int64)!=0.int64 then match (x,y)
-        (Ready(a),Ready(b)) -> if !typed-shape(a,b,10) then return False
-        _ -> return False
-      same-free-locals(xt,yt,slots.shr(1))
-    _ -> False
+      val rest = if slots.and(1.int64)==0.int64 then fuel else typed-argument(x,y,fuel)
+      if rest<0 then -1 else compare-free-locals(xt,yt,slots.shr(1),rest)
+    _ -> -1
 
 pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth : int,
                          rule : () -> <typing,declaration-typing,div,exn,search> value) : <typing,declaration-typing,div,exn,search> value
@@ -94,35 +117,36 @@ pub fun shared-open-type(id : int, slots : int64, env : list<suspension>, depth 
     if id<0 || slots<=0.int64 then return rule()
     match recent-type(id)
       Just(item) | item.term==id && item.binder-depth==depth ->
-        if same-free-locals(env,item.locals,slots) then return item.result
+        if compare-free-locals(env,item.locals,slots,48)>=0 then return item.result
       _ -> ()
     val result = rule()
     save-instance(Typed-instance(id,depth,env,result))
     result
   rule()
 
-// Store exact support for the common short applications. Deeper syntax
-// remains available to the ordinary evaluator.
-pub fun export-application(f : expr, x : expr, id : int) : div expr
+// A nonnegative mask is exact. Return an unknown mask for a large index
+// or syntax deeper than the traversal budget.
+fun free-slots(t : expr, fuel : int) : div int64
   val unknown = (-1).int64
-  fun support(t : expr, fuel : int) : div int64
-    if fuel<=0 then return unknown
-    fun merge(a : int64, b : int64)
-      if a.is-neg || b.is-neg then unknown else a.or(b)
-    fun under(e)
-      val slots = support(e,fuel - 1)
-      if slots.is-neg then unknown else slots.shr(1)
-    match t
-      Bound(i) -> if i>=0 && i<63 then (1.int64).shl(i) else unknown
-      App(_,_,_,slots) -> slots
-      Proj(_,_,r) -> support(r,fuel - 1)
-      Pi(a,b,_) -> merge(support(a,fuel - 1),under(b))
-      Lam(a,b,_) -> merge(support(a,fuel - 1),under(b))
-      Let(a,r,b) -> merge(merge(support(a,fuel - 1),support(r,fuel - 1)),under(b))
-      _ -> 0.int64
-  val left = support(f,5)
-  val right = support(x,5)
-  App(f,x,id,if left.is-neg || right.is-neg then unknown else left.or(right))
+  if fuel<=0 then return unknown
+  fun merge(a : int64, b : int64)
+    if a.is-neg || b.is-neg then unknown else a.or(b)
+  fun under(e)
+    val slots = free-slots(e,fuel - 1)
+    if slots.is-neg then unknown else slots.shr(1)
+  match t
+    Bound(i) -> if i>=0 && i<63 then (1.int64).shl(i) else unknown
+    App(_,_,_,slots) -> slots
+    Proj(_,_,r) -> free-slots(r,fuel - 1)
+    Pi(a,b,_) -> merge(free-slots(a,fuel - 1),under(b))
+    Lam(a,b,_) -> merge(free-slots(a,fuel - 1),under(b))
+    Let(a,r,b) -> merge(merge(free-slots(a,fuel - 1),free-slots(r,fuel - 1)),under(b))
+    _ -> 0.int64
+
+pub fun export-application(f : expr, x : expr, id : int) : div expr
+  val left = free-slots(f,5)
+  val right = free-slots(x,5)
+  App(f,x,id,if left.is-neg || right.is-neg then (-1).int64 else left.or(right))
 
 // Beta reduction never inspects the domain of a lambda being applied.
 fun beta-spine-in(term : expr, args : list<suspension>, s : substitution,

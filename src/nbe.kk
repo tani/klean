@@ -23,6 +23,8 @@ pub struct closure
   term : expr
   locals : list<suspension>
   universes : substitution
+  // Generated binders have no export identity.
+  source : int = -1
 
 // Beta evaluation only needs its lexical environment. A suspension can be
 // forced independently of the handler that chooses conversion steps.
@@ -76,8 +78,8 @@ pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn>
     Sort(u) -> VSort(instantiate(u,s))
     Const(n,us) -> Global(n,us.map(fn(u){ instantiate(u,s) }))
     App(f,x,_,_) -> apply-value(evaluate(f,env,s),suspend(x,env,s))
-    Pi(a,b,_) -> Product(Closure(a,b,env,s))
-    Lam(a,b,_) -> Lambda(Closure(a,b,env,s))
+    Pi(a,b,id) -> Product(Closure(a,b,env,s,id))
+    Lam(a,b,id) -> Lambda(Closure(a,b,env,s,id))
     Let(_,x,b) -> evaluate(b,Cons(suspend(x,env,s),env),s)
 
 pub fun domain-of(binder : closure) : <div,exn> value

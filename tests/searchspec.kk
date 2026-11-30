@@ -105,6 +105,35 @@ fun dependent-captures(p : plan) : <div,exn> ()
     (VSort(Zero),VSort(Succ(Zero))) -> ()
     _ -> throw("reused a dependent type across different universes")
 
+// One source node can occur in different environments or at different
+// universe instances even when it has the same de Bruijn level.
+fun suspended-captures(p : plan) : <div,exn> ()
+  with interpret(p)
+  with declaration-typing-scope
+  with typing-scope
+  fun compare-instances(id : int, annotation : level -> <div,exn> value)
+    fun classify(u)
+      val x = Ready(Local(1,annotation(u)))
+      with shared-open-type(id,1.int64,[x],2)
+      VSort(u)
+    val first = classify(Zero)
+    val second = classify(Succ(Zero))
+    match (first,second)
+      (VSort(Zero),VSort(Succ(Zero))) -> ()
+      _ -> throw("reused a capture with a different type")
+  fun bound-by(u){ [Ready(Local(0,VSort(u)))] }
+  fun binder(e,u){ evaluate(e,bound-by(u),[]) }
+  compare-instances(21,fn(u){binder(Pi(Bound(0),Sort(Zero),101),u)})
+  compare-instances(22,fn(u){binder(Pi(Sort(Zero),Bound(1),102),u)})
+  compare-instances(23,fn(u){
+    evaluate(Pi(Sort(Param(5)),Sort(Zero),103),[],[(5,u)])
+  })
+  fun application(slots,env,sub)
+    val arg = From-application(104,slots,env,sub,delay{throw("forced a captured argument")})
+    Applied(Global(6,[]),arg)
+  compare-instances(24,fn(u){application(1.int64,bound-by(u),[])})
+  compare-instances(25,fn(u){application(0.int64,[],[(5,u)])})
+
 // A shared lambda must still be checked at each distinct expected type.
 fun shared-lambda-type(p : plan, valid : bool) : <div,exn> ()
   with interpret(p)
@@ -181,6 +210,7 @@ pub fun main()
   binder-conversion(Guided(By-height),24)
   [Direct,Guided(By-height)].foreach fn(p)
     dependent-captures(p)
+    suspended-captures(p)
     let-contexts(p)
     dependent-binders(p)
     transparent-heads(p)
