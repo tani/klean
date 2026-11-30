@@ -6,6 +6,7 @@ declarations, and prints the number accepted. Axioms are assumptions. Errors
 include the input line and, when available, the declaration name.
 
 ```sh
+git submodule update --init reference/nano-lean
 nix run path:. -- Init.ndjson
 nix build path:.
 python3 tests/check.py ./result/bin/klean
@@ -115,3 +116,8 @@ regression suite reads fixtures from the nano-lean checkout.
 
 Enter the development shell with `nix develop path:.`. Inside it, build with
 `(cd src && koka --builddir=../.koka --cclib='yyjson;crypto' -o ../klean klean.kk)`.
+
+On Linux, `nix build path:.` trains Clang's profile-guided optimizer on the
+reference checkout's small NDJSON fixtures and uses the profile for the
+release executable. This adds a compiler pass to a clean build. Without
+the reference checkout the Linux package uses ThinLTO alone.
