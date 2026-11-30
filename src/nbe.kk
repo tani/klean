@@ -26,24 +26,25 @@ pub struct closure
 
 // Beta evaluation only needs its lexical environment. A suspension can be
 // forced independently of the handler that chooses conversion steps.
+// Each force runs the suspended computation again.
 pub type suspension
   // A checked let carries its declared type. For a lambda or product binder,
   // the fresh Local already carries the type needed by variable inference.
   Defined(annotation : value, rhs : suspension)
   Ready(result : value)
-  Deferred(computation : delayed<<div,exn>,value>)
+  Deferred(computation : () -> <div,exn> value)
   From-application(origin : int, slots : int64, locals : list<suspension>,
-                   universes : substitution, evaluated : delayed<<div,exn>,value>)
+                   universes : substitution, evaluated : () -> <div,exn> value)
 
 pub inline fun defer(action : () -> <div,exn> value) : suspension
-  Deferred(delay(action))
+  Deferred(action)
 
 pub inline fun force-value(x : suspension) : <div,exn> value
   match x
     Ready(v) -> v
     Defined(_,rhs) -> rhs.force-value
-    Deferred(thunk) -> thunk.force
-    From-application(_,_,_,_,thunk) -> thunk.force
+    Deferred(thunk) -> thunk()
+    From-application(_,_,_,_,thunk) -> thunk()
 
 pub fun instance-of(d : decl, us : list<level>) : exn substitution
   if d.params.length != us.length then throw("wrong number of universe arguments")
@@ -65,7 +66,7 @@ pub fun suspend(e : expr, env : list<suspension>, s : substitution) : <div,exn> 
     Const(n,[]) -> Ready(Global(n,[]))
     NatLit(i,z,k) -> Ready(Natural(i,z,k))
     Sort(Zero) -> Ready(VSort(Zero))
-    App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-application(id,slots,env,s,delay{evaluate(e,env,s)})
+    App(_,_,id,slots) | id>=0 && !slots.is-neg -> From-application(id,slots,env,s,fn(){evaluate(e,env,s)})
     _ -> defer{evaluate(e,env,s)}
 
 pub fun evaluate(e : expr, env : list<suspension>, s : substitution) : <div,exn> value
