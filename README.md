@@ -35,10 +35,15 @@ process and included both reading and checking the complete export.
 
 | Checker | Median |
 | --- | ---: |
-| klean at `f3ef01f` | 26.86 s |
-| klean at `b8aede1` | 29.25 s |
-| Lean 4.36.0 `leanchecker --from-export` | 35.47 s |
-| nano-lean at `a9f57bb`, `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder` | 4.25 s |
+| klean at `8fd0a6b` | 23.69 s |
+| klean at `193679b` | 26.57 s |
+| Lean 4.36.0 `leanchecker --from-export` | 34.47 s |
+| nano-lean at `a9f57bb`, `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder` | 3.90 s |
+| sokonanoda at `15f5eaa`, `-j 1 --nat-extension --string-extension` | 3.44 s |
+
+All five runs in each round used the same file and CPU affinity. Nano-lean
+reported zero fallbacks. Sokonanoda accepted all 59,979 declarations and
+reported its default axiom-policy warning for `sorryAx`.
 
 To profile a successful check, run:
 
@@ -65,6 +70,14 @@ transparent definitions, then full conversion. Subtract successive counts to
 find how often each shortcut settled the judgment. Full conversion includes
 recursive comparisons and retries. In theory mode only full conversion runs.
 Use the ordinary invocation to benchmark verification speed.
+
+At `8fd0a6b`, the full `Init` run reached structural comparison 16,182,110
+times and full conversion 602,175 times. Full conversion took 11.99 s of
+elapsed time. The surrogate UTF-8 proof
+`String.fromUTF8Lossy_surrogate_append._proof_1_10` spent 0.86 s in four
+full conversions. `WellFounded.partialExtrinsicFix₃_eq_partialExtrinsicFix`
+spent 0.70 s in 14,913. The two declarations exercise different costs
+despite their similar total conversion time.
 
 At `3baa823`, three profiled runs of the complete `Init` export had a
 median of 27.01 CPU seconds. The 42,451 theorem records accounted for
@@ -197,8 +210,10 @@ yyjson to decode one physical line at a time in a reusable buffer. Both modes
 reject duplicate keys, invalid UTF-8 and malformed trailing data. The final
 record may end at EOF. A producer using yyjson can append the NDJSON line
 separator with `YYJSON_WRITE_NEWLINE_AT_END`. Koka computes SHA-256 over
-the UTF-8 bytes of the canonical declaration encoding. The
-regression suite reads fixtures from the nano-lean checkout.
+the UTF-8 bytes of the canonical declaration encoding. Three alternating
+single-core runs of the complete export had a median of 23.65 s with
+OpenSSL at `3aa21e6` and 24.32 s with Koka SHA-256 at `39ddfef`.
+The regression suite reads fixtures from the nano-lean checkout.
 
 Enter the development shell with `nix develop path:.`. Inside it, build with
 `(cd src && koka --builddir=../.koka --cclib=yyjson -o ../klean klean.kk)`.
