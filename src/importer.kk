@@ -214,8 +214,7 @@ fun add-declaration(a : archive, tag : string, j : json)
 fun certify-reduction(a : archive, n : name-ref, tag : string, d : decl, checked : globals)
   match n.label.split(".")
     ["Nat",op] | tag=="def" && ["shiftLeft","shiftRight","gcd","land","lor","xor","div","mod","add","sub","mul","pow","beq","ble"].any(fn(o){o==op}) ->
-      // Certification is optional. A well-typed definition can occur before
-      // the standard prerequisites or use another implementation entirely.
+      // Skip arithmetic rules when their standard declarations are missing.
       val candidate = try
         if builtin(a,["Nat",op])!=n.symbol then d else
           certify(a.environment,n.symbol,d,op,fn(path){builtin(a,path)})
