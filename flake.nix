@@ -16,38 +16,22 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           linux = pkgs.stdenv.hostPlatform.isLinux;
-          runtimeLibs = pkgs.lib.makeLibraryPath [ pkgs.glibc pkgs.stdenv.cc.cc.lib ];
-          fixtures = ./reference/nano-lean/tests/fixtures;
-          train = linux && builtins.pathExists (fixtures + "/reduction.ndjson");
-          trainingInputs = map (name: fixtures + "/${name}.ndjson") [
-            "foundations" "inductive-boundaries" "primitives" "reduction"
-            "theorem-reduction" "valid-deep-sparse-scope"
-          ];
-          compile = profile: output: dir:
-            let flags = pkgs.lib.optionalString linux ''
-              --ccopts="-flto=thin -fomit-frame-pointer ${profile}" \
-              --cclinkopts="-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs} ${profile}"'';
-            in ''koka --cc=clang --builddir=${dir} ${flags} --cclib=yyjson -O3 -o ${output} klean.kk'';
+          gccFlags = pkgs.lib.optionalString linux "-O3 -march=native -mtune=native -flto";
           klean = pkgs.stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
             src = ./src;
 
-            nativeBuildInputs = [ pkgs.koka pkgs.clang pkgs.makeWrapper ]
-              ++ pkgs.lib.optionals linux [ pkgs.lld ]
-              ++ pkgs.lib.optional train pkgs.llvmPackages.llvm;
+            nativeBuildInputs = [ pkgs.koka pkgs.makeWrapper ];
             buildInputs = [ pkgs.yyjson ];
+            preferLocalBuild = linux;
+            allowSubstitutes = !linux;
 
             buildPhase = ''
               runHook preBuild
-              ${pkgs.lib.optionalString train ''
-                ${compile "-fprofile-generate" "trainer" ".training"}
-                for input in ${builtins.concatStringsSep " " (map (p: "${p}") trainingInputs)}; do
-                  LLVM_PROFILE_FILE="$PWD/%m.profraw" ./trainer "$input"
-                done
-                llvm-profdata merge -o klean.profdata *.profraw
-              ''}
-              ${compile (pkgs.lib.optionalString train "-fprofile-use=$PWD/klean.profdata") "klean" ".koka"}
+              ${pkgs.lib.optionalString linux "export NIX_ENFORCE_NO_NATIVE=0"}
+              koka -O3 --cc="$CC" --ccopts="${gccFlags}" --cclinkopts="${gccFlags}" \
+                --cclib=yyjson -o klean klean.kk
               runHook postBuild
             '';
 

@@ -259,7 +259,7 @@ The regression suite reads fixtures from the nano-lean checkout.
 Enter the development shell with `nix develop path:.`. Inside it, build with
 `(cd src && koka --builddir=../.koka --cclib=yyjson -o ../klean klean.kk)`.
 
-On Linux, `nix build path:.` trains Clang's profile-guided optimizer on the
-reference checkout's small NDJSON fixtures and uses the profile for the
-release executable. This adds a compiler pass to a clean build. Without
-the reference checkout the Linux package uses ThinLTO alone.
+On Linux, `nix build path:.` uses GCC with
+`-O3 -march=native -mtune=native -flto` for compiling and linking the
+generated C code. The package is intended for a local build because GCC
+selects the native target using the build host.
