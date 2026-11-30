@@ -17,6 +17,11 @@ struct name-ref
   symbol : int
   label : string
 
+struct checked-theorem
+  params : list<int>
+  type-id : int
+  proof-id : int
+
 pub struct archive
   header : bool
   names : pool<name-ref>
@@ -25,18 +30,18 @@ pub struct archive
   expressions : pool<expr>
   environment : globals
   nat-ctors : maybe<(int,int)>
-  theorems : theorem-dictionary
+  previous : maybe<checked-theorem>
   count : int
 
 fun copy(a : archive, header : bool = a.header, names : pool<name-ref> = a.names,
          symbols : symbols = a.symbols, levels : table<level> = a.levels,
          expressions : pool<expr> = a.expressions, environment : globals = a.environment,
          count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors,
-         theorems : theorem-dictionary = a.theorems)
-  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,theorems,count)
+         previous : maybe<checked-theorem> = a.previous)
+  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,previous,count)
 
 pub fun initial() : <div,exn> archive
-  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,Empty,0)
+  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,Nothing,0)
 
 fun fields(j : json) : exn list<(string,json)>
   match j
@@ -83,12 +88,12 @@ fun expr-at(a : archive, j : json)
   a.expressions.fetch(j.nat)
 
 fun put-expression(a : archive, id : int, e : expr) : <div,exn> archive
-  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,theorems,count) = a
-  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,theorems,count)
+  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,previous,count) = a
+  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,previous,count)
 
 fun put-name(a : archive, id : int, n : name-ref, symbols : symbols) : <div,exn> archive
-  val Archive(header,names,_,levels,expressions,environment,nat-ctors,theorems,count) = a
-  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,theorems,count)
+  val Archive(header,names,_,levels,expressions,environment,nat-ctors,previous,count) = a
+  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,previous,count)
 
 fun add-name(a : archive, id : int, tag : string, j : json)
   val parent = name-at(a,j.member("pre"))
@@ -206,16 +211,16 @@ fun add-declaration(a : archive, tag : string, j : json)
 
 fun remember-declaration(a : archive, next : archive, n : name-ref, tag : string, d : decl, key : maybe<checked-theorem>)
   val g = certify-reduction(a,n,tag,d,next.environment)
-  val theorems = match key
-    Nothing -> a.theorems
-    Just(theorem) -> remember-theorem(a.theorems,theorem)
-  next.copy(environment=g,theorems=theorems)
+  val previous = match key
+    Nothing -> a.previous
+    Just(_) -> key
+  next.copy(environment=g,previous=previous)
 
 // Expression IDs are validated by expr-at and are unique in one archive.
 fun reuse-theorem(a : archive, key : maybe<checked-theorem>, n : int, d : decl) : <div,exn> maybe<globals>
-  match key
-    Just(theorem) ->
-      if known-theorem(a.theorems,theorem) then Just(a.environment.put(n,d)) else Nothing
+  match (a.previous,key)
+    (Just(prev),Just(next)) | prev.type-id==next.type-id && prev.proof-id==next.proof-id ->
+      if same-list(prev.params,next.params) then Just(a.environment.put(n,d)) else Nothing
     _ -> Nothing
 
 fun certify-option-default(a : archive, g : globals, n : int, d : decl) : <div,exn> maybe<decl>

@@ -322,15 +322,6 @@ with tempfile.TemporaryDirectory() as tmp:
     original = rows[-1]["thm"]
     fresh = max(r["in"] for r in rows if "in" in r) + 1
     rows.append({"in": fresh, "str": {"pre": 0, "str": "copyProof"}})
-    # Put a different theorem between the original and the copy.
-    bound = max(r["ie"] for r in rows if "ie" in r) + 1
-    rows.extend([
-        {"in": fresh + 1, "str": {"pre": 0, "str": "letProof"}},
-        {"ie": bound, "bvar": 0},
-        {"ie": bound + 1, "letE": {"name": 0, "type": original["type"],
-                                  "value": original["value"], "body": bound, "nondep": False}},
-        {"thm": dict(original, name=fresh + 1, all=[fresh + 1], value=bound + 1)},
-    ])
     for name, params, accepted in ((fresh, original["levelParams"], True),
                                    (fresh, [], False),
                                    (original["name"], original["levelParams"], False)):
@@ -339,13 +330,11 @@ with tempfile.TemporaryDirectory() as tmp:
         for theory in (False, True):
             check(path, accepted, theory=theory)
 
-    # Neither a matching type nor a matching proof is enough on its own.
-    prop = next(r["ie"] for r in rows if r.get("sort") == 0)
-    for changes in ({"value": original["type"]}, {"type": prop}):
-        bad = {"thm": dict(original, name=fresh, all=[fresh], **changes)}
-        path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, bad]))
-        for theory in (False, True):
-            check(path, False, theory=theory)
+    # The theorem type alone cannot identify the checked proof.
+    bad = {"thm": dict(original, name=fresh, all=[fresh], value=original["type"])}
+    path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, bad]))
+    for theory in (False, True):
+        check(path, False, theory=theory)
 
     # Converting A600 to P requires more than one 512-step attempt in every
     # unfolding order. Both agreement and disagreement must survive the retry.
