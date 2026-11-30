@@ -18,7 +18,8 @@ make
 ```
 
 Pass multiple files to check them in order. `-J N` sets the number of
-proof-checking workers and defaults to 1.
+proof-checking workers and defaults to 1. Workers pull proofs from a shared
+queue after the export has been read.
 
 Use `CC`, `CPPFLAGS`, `CFLAGS`, `LDFLAGS`, and `KOKAFLAGS` to configure
 the build. Run `make clean` before changing flags.

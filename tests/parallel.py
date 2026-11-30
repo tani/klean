@@ -13,7 +13,7 @@ def run(executable, *args):
 
 serial = run("klean", fixture)
 assert serial.returncode == 0, serial.stderr
-for workers in ("1", "2", "4"):
+for workers in ("1", "2", "4", "16"):
     parallel = run("klean", "-J", workers, fixture)
     assert (parallel.returncode, parallel.stdout) == (0, serial.stdout), parallel.stderr
 
@@ -23,8 +23,9 @@ theorem["value"] = theorem["type"]
 with tempfile.TemporaryDirectory() as directory:
     broken = Path(directory) / "invalid proof.ndjson"
     broken.write_text("".join(json.dumps(row) + "\n" for row in records))
-    parallel = run("klean", "-J", "2", broken)
-    assert parallel.returncode == 1 and parallel.stdout == "", parallel
+    for workers in ("1", "2", "4", "16"):
+        parallel = run("klean", "-J", workers, broken)
+        assert parallel.returncode == 1 and parallel.stdout == "", parallel
 
 assert run("klean", "--proof-shard", "0", "2", fixture).returncode == 1
 
@@ -50,5 +51,6 @@ theorem["value"] = fresh
 with tempfile.TemporaryDirectory() as directory:
     circular = Path(directory) / "circular-proof.ndjson"
     circular.write_text("".join(json.dumps(row) + "\n" for row in records))
-    parallel = run("klean", "-J", "2", circular)
-    assert parallel.returncode == 1 and parallel.stdout == "", parallel
+    for workers in ("1", "2", "4", "16"):
+        parallel = run("klean", "-J", workers, circular)
+        assert parallel.returncode == 1 and parallel.stdout == "", parallel
