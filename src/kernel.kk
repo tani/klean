@@ -295,14 +295,12 @@ fun infer-here(g : globals, e : expr, env : list<suspension>, depth : int, s : s
       val (dom,cod) = product-of(g,local-infer(f),depth)
       check-here(g,x,dom,env,depth,s)
       open-body(cod,suspend(x,env,s))
-    Pi(a,b,id) ->
-      with shared-type(id)
+    Pi(a,b,_) ->
       val u = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)
       VSort(Imax(u,sort-of(g,cod,depth+1)))
-    Lam(a,b,id) ->
-      with shared-type(id)
+    Lam(a,b,_) ->
       val _ = sort-of(g,local-infer(a),depth)
       val dom = local-eval(a)
       val cod = infer(g,b,Cons(Ready(Local(depth,dom)),env),depth+1,s)

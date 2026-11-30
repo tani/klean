@@ -29,19 +29,18 @@ pub struct archive
   levels : table<level>
   expressions : pool<expr>
   environment : globals
-  nat-ctors : maybe<(int,int)>
   count : int
   pending : list<proof-job>
 
 fun copy(a : archive, header : bool = a.header, names : pool<name-ref> = a.names,
          symbols : symbols = a.symbols, levels : table<level> = a.levels,
          expressions : pool<expr> = a.expressions, environment : globals = a.environment,
-         count : int = a.count, nat-ctors : maybe<(int,int)> = a.nat-ctors,
+         count : int = a.count,
          pending : list<proof-job> = a.pending)
-  Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count,pending)
+  Archive(header,names,symbols,levels,expressions,environment,count,pending)
 
 pub fun initial() : <div,exn> archive
-  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,Nothing,0,[])
+  Archive(False,empty-pool().put(0,Name-ref(0,"")),Tip,Empty.put(0,Zero),empty-pool(),Empty,0,[])
 
 fun fields(j : json) : exn list<(string,json)>
   match j
@@ -88,12 +87,12 @@ fun expr-at(a : archive, j : json)
   a.expressions.fetch(j.nat)
 
 fun put-expression(a : archive, id : int, e : expr) : <div,exn> archive
-  val Archive(header,names,symbols,levels,expressions,environment,nat-ctors,count,pending) = a
-  Archive(header,names,symbols,levels,expressions.put(id,e),environment,nat-ctors,count,pending)
+  val Archive(header,names,symbols,levels,expressions,environment,count,pending) = a
+  Archive(header,names,symbols,levels,expressions.put(id,e),environment,count,pending)
 
 fun put-name(a : archive, id : int, n : name-ref, symbols : symbols) : <div,exn> archive
-  val Archive(header,names,_,levels,expressions,environment,nat-ctors,count,pending) = a
-  Archive(header,names.put(id,n),symbols,levels,expressions,environment,nat-ctors,count,pending)
+  val Archive(header,names,_,levels,expressions,environment,count,pending) = a
+  Archive(header,names.put(id,n),symbols,levels,expressions,environment,count,pending)
 
 fun add-name(a : archive, id : int, tag : string, j : json)
   val parent = name-at(a,j.member("pre"))
@@ -125,7 +124,6 @@ fun builtin(a : archive, path : list<string>) : <div,exn> int
   })
 
 fun numeral(a : archive, i : int) : <div,exn,search> expr
-  with known { a.nat-ctors.map(fn((z,k)){NatLit(i,z,k)}) }
   val n = builtin(a,["Nat"])
   val z = builtin(a,["Nat","zero"])
   val k = builtin(a,["Nat","succ"])
@@ -322,14 +320,6 @@ fun record-json(a : archive, row : json) : <div,exn,search> archive
         "il" -> a.copy(levels=a.levels.put(k.nat,read-level(a,tag,j)))
         "ie" ->
           val e = read-expr(a,k.nat,tag,j)
-          val next = put-expression(a,k.nat,e)
-          with implementation { remember-numeral(next,e) }
-          next
+          put-expression(a,k.nat,e)
         _ -> throw("unknown record tag " ++ index)
     _ -> throw("invalid export record")
-
-// The archive only grows, so a checked pair of constructors remains valid.
-fun remember-numeral(a : archive, e : expr) : archive
-  match (a.nat-ctors,e)
-    (Nothing,NatLit(_,z,s)) -> a.copy(nat-ctors=Just((z,s)))
-    _ -> a
