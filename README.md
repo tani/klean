@@ -190,11 +190,12 @@ The kernel and universe rules are functional Koka. The file reader uses
 yyjson to decode one physical line at a time in a reusable buffer. Both modes
 reject duplicate keys, invalid UTF-8 and malformed trailing data. The final
 record may end at EOF. A producer using yyjson can append the NDJSON line
-separator with `YYJSON_WRITE_NEWLINE_AT_END`. OpenSSL supplies SHA-256. The
+separator with `YYJSON_WRITE_NEWLINE_AT_END`. Koka computes SHA-256 over
+the UTF-8 bytes of the canonical declaration encoding. The
 regression suite reads fixtures from the nano-lean checkout.
 
 Enter the development shell with `nix develop path:.`. Inside it, build with
-`(cd src && koka --builddir=../.koka --cclib='yyjson;crypto' -o ../klean klean.kk)`.
+`(cd src && koka --builddir=../.koka --cclib=yyjson -o ../klean klean.kk)`.
 
 On Linux, `nix build path:.` trains Clang's profile-guided optimizer on the
 reference checkout's small NDJSON fixtures and uses the profile for the

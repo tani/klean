@@ -16,7 +16,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           linux = pkgs.stdenv.hostPlatform.isLinux;
-          runtimeLibs = pkgs.lib.makeLibraryPath [ pkgs.openssl pkgs.glibc pkgs.stdenv.cc.cc.lib ];
+          runtimeLibs = pkgs.lib.makeLibraryPath [ pkgs.glibc pkgs.stdenv.cc.cc.lib ];
           fixtures = ./reference/nano-lean/tests/fixtures;
           train = linux && builtins.pathExists (fixtures + "/reduction.ndjson");
           trainingInputs = map (name: fixtures + "/${name}.ndjson") [
@@ -27,7 +27,7 @@
             let flags = pkgs.lib.optionalString linux ''
               --ccopts="-flto=thin -fomit-frame-pointer ${profile}" \
               --cclinkopts="-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs} ${profile}"'';
-            in ''koka --cc=clang --builddir=${dir} ${flags} --cclib='yyjson;crypto' -O3 -o ${output} klean.kk'';
+            in ''koka --cc=clang --builddir=${dir} ${flags} --cclib=yyjson -O3 -o ${output} klean.kk'';
           klean = pkgs.stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
@@ -36,7 +36,7 @@
             nativeBuildInputs = [ pkgs.koka pkgs.clang ]
               ++ pkgs.lib.optionals linux [ pkgs.lld ]
               ++ pkgs.lib.optional train pkgs.llvmPackages.llvm;
-            buildInputs = [ pkgs.yyjson pkgs.openssl ];
+            buildInputs = [ pkgs.yyjson ];
 
             buildPhase = ''
               runHook preBuild
@@ -67,6 +67,12 @@
 
       checks = forEachSystem (system:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
+          sha256 = pkgs.runCommand "klean-sha256-regression" { nativeBuildInputs = [ pkgs.koka ]; } ''
+            cp ${./tests/sha256spec.kk} sha256spec.kk
+            koka -i${./src} -o sha256spec sha256spec.kk
+            ./sha256spec
+            touch "$out"
+          '';
           strategy = pkgs.runCommand "klean-search-regression" { nativeBuildInputs = [ pkgs.koka ]; } ''
             cp ${./tests/searchspec.kk} searchspec.kk
             koka -i${./src} -o searchspec searchspec.kk

@@ -3,12 +3,8 @@ module fingerprint
 import kernel
 import universe
 import table
-
-extern import
-  c file "sha256-inline.c"
-
-extern sha256(^s : string) : string
-  c inline "klean_sha256(#1,_ctx)"
+import sha256
+import std/core/bytes
 
 // Prefix-free encoding of a typed declaration graph. Global IDs are assigned
 // in traversal order, universe parameters by binder position. Each declaration
@@ -85,5 +81,5 @@ pub fun digest(g : globals, roots : list<int>) : <div,exn> string
         pending := rest
         val id = ref-id(n)
         val key = decl-key(g.fetch(n),ref-id)
-        walk(sha256(acc ++ id ++ key))
-  walk(sha256(start))
+        walk(sha256((acc ++ id ++ key).bytes))
+  walk(sha256(start.bytes))
