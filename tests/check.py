@@ -169,7 +169,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for theory in (False, True):
             check(path, False, diagnostic="invalid JSON record", theory=theory)
 
-    # Escaped and literal names agree, including scalars reserved by QUTF-8.
+    # Escaped and literal names agree, including supplementary Unicode scalars.
     label = 'α中😀/"\\\U000ed800\U000ee080\U000ee0ff'
     rows = [meta, b'{"ie":0,"sort":0}']
     for i, escaped in ((1, True), (2, False)):

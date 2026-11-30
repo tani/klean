@@ -27,7 +27,7 @@
             let flags = pkgs.lib.optionalString linux ''
               --ccopts="-flto=thin -fomit-frame-pointer ${profile}" \
               --cclinkopts="-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs} ${profile}"'';
-            in ''koka --cc=clang --builddir=${dir} ${flags} -O3 -o ${output} klean.kk'';
+            in ''koka --cc=clang --builddir=${dir} ${flags} --cclib=yyjson -O3 -o ${output} klean.kk'';
           klean = pkgs.stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
@@ -36,6 +36,7 @@
             nativeBuildInputs = [ pkgs.koka pkgs.clang ]
               ++ pkgs.lib.optionals linux [ pkgs.lld ]
               ++ pkgs.lib.optional train pkgs.llvmPackages.llvm;
+            buildInputs = [ pkgs.yyjson ];
 
             buildPhase = ''
               runHook preBuild
