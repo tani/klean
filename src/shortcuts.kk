@@ -511,14 +511,14 @@ fun same-substitution(^l : substitution, ^r : substitution) : div bool
     _ -> False
 
 // An exact source subterm can agree before either suspension is forced.
-fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int) : <div,exn,search> int
+fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int) : <div,exn> int
   fun compare-slots(^left : list<suspension>, ^right : list<suspension>,
-                    slots : int64, available : int) : <div,exn,search> int
+                    slots : int64, available : int) : <div,exn> int
     if slots==0.int64 then return available
     if available<=0 then return -1
     val offset = slots.ctz
     val following = slots.shr(offset + 1)
-    fun advance(^ls : list<suspension>, ^rs : list<suspension>, i : int) : <div,exn,search> int
+    fun advance(^ls : list<suspension>, ^rs : list<suspension>, i : int) : <div,exn> int
       match (ls,rs)
         (Cons(x,xs),Cons(y,ys)) ->
           if i!=0 then advance(xs,ys,i - 1) else
@@ -539,7 +539,7 @@ fun matching-arguments(^l : suspension, ^r : suspension, depth : int, fuel : int
 // when two applications already have the same arguments.
 // Return the unused node budget on success. Opening both binders with the
 // same fresh neutral compares their bodies without quoting either closure.
-fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,exn,search> int
+fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,exn> int
   if budget<=0 then return -1
   val rest = budget - 1
   fun matched(ok){ if ok then rest else -1 }
@@ -564,7 +564,7 @@ fun matching-budget(^l : value, ^r : value, depth : int, budget : int) : <div,ex
 
 val structural-budget = 1024
 
-pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn,search> bool
+pub fun shallow-match(^l : value, ^r : value, depth : int) : <div,exn> bool
   matching-budget(l,r,depth,structural-budget)>=0
 
 // A checked lambda already has the proposed type in this lexical scope.
@@ -588,7 +588,7 @@ type prefix-check
   Equal-prefix(unchecked : int)
   Equal-spine(remaining : int)
 
-fun application-prefix(^l : value, ^r : value, depth : int, budget : int, outer : int) : <div,exn,search> prefix-check
+fun application-prefix(^l : value, ^r : value, depth : int, budget : int, outer : int) : <div,exn> prefix-check
   if budget<=0 then return Unchecked
   match (l,r)
     (Applied(f,x),Applied(h,y)) -> match application-prefix(f,h,depth,budget - 1,outer+1)
