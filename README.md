@@ -21,17 +21,24 @@ lake build lean4export
 lake env .lake/build/bin/lean4export Init > Init.ndjson
 ```
 
-The packaged checker verified all 59,979 declarations in this export,
-counting constructors and recursors individually. One release run on AArch64 Linux took 11 min 55.25 s
-and peaked at 341 MiB RSS. On the same 347,772,063-byte file, klean at
-`a82d324` took 21 min 17.66 s. The reference nano-lean at `a9f57bb` took
-4.29 s with `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder`.
-These are end-to-end times for reading and checking the export. To repeat
-the integration test, pass the export as the second argument to `tests/check.py`.
+The packaged checker verified all 59,979 declarations in this 347,772,063-byte
+export, counting constructors and recursors individually. To repeat the
+integration test, pass the export as the second argument to `tests/check.py`.
 
 ```sh
 python3 tests/check.py ./result/bin/klean Init.ndjson
 ```
+
+On AArch64 Linux, three runs pinned to the same performance core with a warm
+file cache gave the following median wall times. Each run started a fresh
+process and included both reading and checking the complete export.
+
+| Checker | Median |
+| --- | ---: |
+| klean at `f3ef01f` | 26.86 s |
+| klean at `b8aede1` | 29.25 s |
+| Lean 4.36.0 `leanchecker --from-export` | 35.47 s |
+| nano-lean at `a9f57bb`, `nl-fast -j 1 --import-threads 1 --no-cache --no-reorder` | 4.25 s |
 
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. A binder captures one lexical environment for its annotation and body.
