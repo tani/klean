@@ -55,6 +55,12 @@ The ten `slow` rows with the highest CPU times give the time, tag and quoted
 declaration name. Small exports can have fewer rows. Combine `--profile`
 with `--theory` to measure the direct rules on a terminating input.
 
+At `3baa823`, three profiled runs of the complete `Init` export had a
+median of 27.01 CPU seconds. The 42,451 theorem records accounted for
+24.02 seconds (89%). Reading, building tables and other work outside
+declaration records accounted for 1.97 seconds. On the same core the
+median wall time was 26.84 seconds normally and 27.19 seconds with profiling.
+
 The evaluator represents binders as closures and open variables as de Bruijn
 levels. A binder captures one lexical environment for its annotation and body.
 Reading the domain evaluates the annotation in that environment. Applying the
