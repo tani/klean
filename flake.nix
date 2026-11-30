@@ -16,38 +16,37 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           linux = pkgs.stdenv.hostPlatform.isLinux;
-          runtimeLibs = pkgs.lib.makeLibraryPath [ pkgs.glibc pkgs.stdenv.cc.cc.lib ];
+          llvm = pkgs.llvmPackages;
+          cc = llvm.clang.override { inherit (llvm) bintools; };
+          stdenv = if linux then pkgs.overrideCC pkgs.stdenv cc else pkgs.stdenv;
           fixtures = ./reference/nano-lean/tests/fixtures;
           train = linux && builtins.pathExists (fixtures + "/reduction.ndjson");
           trainingInputs = map (name: fixtures + "/${name}.ndjson") [
             "foundations" "inductive-boundaries" "primitives" "reduction"
             "theorem-reduction" "valid-deep-sparse-scope"
           ];
-          compile = profile: output: dir:
-            let flags = pkgs.lib.optionalString linux ''
-              --ccopts="-flto=thin -fomit-frame-pointer ${profile}" \
-              --cclinkopts="-fuse-ld=lld -flto=thin -Wl,-rpath,${runtimeLibs} ${profile}"'';
-            in ''koka --cc=clang --builddir=${dir} ${flags} --cclib=yyjson -O3 -o ${output} klean.kk'';
-          klean = pkgs.stdenv.mkDerivation {
+          klean = stdenv.mkDerivation {
             pname = "klean";
             version = "0.1.0";
             src = ./src;
 
-            nativeBuildInputs = [ pkgs.koka pkgs.clang ]
-              ++ pkgs.lib.optionals linux [ pkgs.lld ]
-              ++ pkgs.lib.optional train pkgs.llvmPackages.llvm;
+            nativeBuildInputs = [ pkgs.koka ] ++ pkgs.lib.optional train llvm.llvm;
             buildInputs = [ pkgs.yyjson ];
+            env.NIX_CFLAGS_COMPILE = pkgs.lib.optionalString linux "-flto=thin";
 
             buildPhase = ''
               runHook preBuild
+              compile() { koka --cc="$CC" --cclib=yyjson -O3 "$@" klean.kk; }
               ${pkgs.lib.optionalString train ''
-                ${compile "-fprofile-generate" "trainer" ".training"}
+                NIX_CFLAGS_COMPILE="$NIX_CFLAGS_COMPILE -fprofile-generate" \
+                  compile --builddir=.training -o trainer
                 for input in ${builtins.concatStringsSep " " (map (p: "${p}") trainingInputs)}; do
                   LLVM_PROFILE_FILE="$PWD/%m.profraw" ./trainer "$input"
                 done
                 llvm-profdata merge -o klean.profdata *.profraw
+                NIX_CFLAGS_COMPILE+=" -fprofile-use=$PWD/klean.profdata"
               ''}
-              ${compile (pkgs.lib.optionalString train "-fprofile-use=$PWD/klean.profdata") "klean" ".koka"}
+              compile -o klean
               runHook postBuild
             '';
 
