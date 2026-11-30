@@ -172,6 +172,22 @@ with tempfile.TemporaryDirectory() as tmp:
             check(path, not extra, diagnostic="duplicate table entry" if extra else None,
                   theory=theory)
 
+    # Distinct 63-bit declaration IDs share their low eight bits.
+    prop, proof, witness = sparse - 512, sparse - 256, sparse
+    rows = [json.loads(meta), {"ie": 0, "sort": 0}]
+    for i, label in ((prop, "P"), (proof, "h"), (witness, "w")):
+        rows.append({"in": i, "str": {"pre": 0, "str": label}})
+    for expr_id, name in enumerate((prop, proof), 1):
+        rows.append({"axiom": {"name": name, "type": expr_id - 1, "levelParams": [], "isUnsafe": False}})
+        rows.append({"ie": expr_id, "const": {"name": name, "us": []}})
+    for name, value, diagnostic in ((witness, 2, None), (witness, 1, "type mismatch"),
+                                    (proof, 2, "duplicate table entry")):
+        decl = {"thm": {"name": name, "type": 1, "value": value, "levelParams": []}}
+        path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, decl]))
+        for theory in (False, True):
+            check(path, diagnostic is None, 3 if diagnostic is None else None,
+                  diagnostic=diagnostic, theory=theory)
+
     # Compact and general decoding preserve binder metadata and references.
     for binder in ("lam", "forallE"):
         fields = {"name": 0, "type": 0, "body": 0, "binderInfo": "strictImplicit"}
