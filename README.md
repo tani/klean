@@ -59,6 +59,9 @@ The conversion cache reduced full conversions from 602,175 to 578,788
 while median wall time increased by 0.06 s. The release keeps the sparse
 declaration table and the existing conversion strategy.
 
+The [release performance audit](docs/release-performance.md) records the
+Init comparisons used to simplify the checker.
+
 To profile a successful check, run:
 
 ```sh
